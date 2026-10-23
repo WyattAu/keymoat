@@ -1,6 +1,6 @@
 # AGENTS.md — instructions for AI coding agents
 
-Project: **OmniRust-template** — a member of the WyattAu Omni template family.
+Project: **Keymoat** — a member of the WyattAu Omni template family.
 
 ## Non-negotiable contract
 
@@ -16,11 +16,14 @@ Project: **OmniRust-template** — a member of the WyattAu Omni template family.
 
 ## Stack
 
-$2
+Rust 2021 (MSRV 1.85) workspace: totp-kit, otpauth-kit, paper-kit,
+secmem-kit, hlc-kit, orset-kit, aof-kit (L0 kits) + keymoat-cli; libc is
+gated to `cfg(target_os = "linux")` behind ADR-0011's scoped-unsafe seam.
 
 ## Commands
 
-$3
+- `make ci` == `contract + fmt-check + lint + test + vet` — the merge gate.
+- `make build` / `make test` / `make lint` / `make fmt` / `make coverage`
 
 - `make bench` (perf budget vs committed baseline) / `make bench-update`
 

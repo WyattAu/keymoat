@@ -1,15 +1,15 @@
-# OmniRust-template
+# Keymoat
 
-Maximalist Rust **monorepo** template: cargo workspace + estate tier-a gates
-(clippy pedantic, loom, miri, llvm-cov ≥90%, cargo-deny, cargo-vet, mutation
-testing, fuzzing) + full IDE/OS integration (nix flake, dual devcontainers,
-VS Code) — part of the [WyattAu Omni template family](https://github.com/WyattAu?tab=repositories&q=omni-).
+A Rust **monorepo** on the estate tier-a gates (clippy pedantic, loom, miri,
+llvm-cov ≥90%, cargo-deny, cargo-vet, mutation testing, fuzzing) + full
+IDE/OS integration (nix flake, dual devcontainers, VS Code) — part of the
+[WyattAu Omni template family](https://github.com/WyattAu?tab=repositories&q=omni-).
 
 ## Start here (after "Use this template")
 
-1. Rename: `omni-core` / `omni-service` / `omni-cli` → your crate names
-   (repo name = first crate name, estate naming rule), and replace the
-   example parser in `crates/omni-core/src/text.rs` with your domain.
+1. The crates are the concern kit set plus one example binary — start
+   reading at `crates/totp-kit` (REQ-tagged, fuzzed, benched) and
+   `crates/keymoat-cli`; `scripts/` + `Makefile` own the gates.
 2. Pick a door — all three resolve to identical toolchains:
 
    | Door | Command |
@@ -39,9 +39,14 @@ VS Code) — part of the [WyattAu Omni template family](https://github.com/Wyatt
 ## What is inside
 
 ```
-crates/omni-core      L0 leaf: no_std-capable, REQ-tagged, proptest, bench, fuzz target
-crates/omni-service   L3 example: axum, health/ready, graceful shutdown
-crates/omni-cli       example clap binary composing on omni-core
+crates/totp-kit       HOTP/TOTP + base32 + vendored SHA/HMAC (L0; fuzz + bench)
+crates/otpauth-kit    otpauth:// zero-copy ingestion (ADR-0014)
+crates/paper-kit      backup-paper framing with bytewise caps
+crates/secmem-kit     secret hygiene + guarded slab arena (ADR-0011)
+crates/hlc-kit        bounded hybrid logical clocks (ADR-0012)
+crates/orset-kit      observed-remove set CRDT core
+crates/aof-kit        authenticated append-only frame log (ADR-0013)
+crates/keymoat-cli    example clap binary: current TOTP for a hex secret
 xtask/                workspace task runner (coverage/mutants/vet/semver/contract)
 fuzz/                 cargo-fuzz harnesses
 supply-chain/         cargo-vet (config + audits; imports.lock via cargo vet)
@@ -70,12 +75,12 @@ docs/adr/             decision log (start at 0000)
 
 ## Optional toggles (documented patterns, add the crate when needed)
 
-- **web** — add `crates/omni-web` (Leptos + Trunk); enable the shared
+- **web** — add `crates/<name>-web` (Leptos + Trunk); enable the shared
   workflow's `wasm: true` input for the `wasm32-unknown-unknown` check.
 - **embedded** — add a no_std crate + set `embedded: true` for the
   `thumbv7em-none-eabihf` check (pattern: ADR-0003).
-- **service** — extend `omni-service` with the estate stacks (axum-stack,
-  outbox-kit, healthkit, telemetry-init).
+- **service** — add a composition crate and extend it with the estate
+  stacks (axum-stack, outbox-kit, healthkit, telemetry-init).
 
 ## Release flow
 

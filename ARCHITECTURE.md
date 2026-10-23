@@ -21,12 +21,18 @@ contribution rules: [CONTRIBUTING](CONTRIBUTING.md); the estate-wide contract:
 ## Layout
 
 ```
-OmniRust-template/
+keymoat/
 ├── Cargo.toml            workspace + [workspace.lints] (single lint source)
 ├── rust-toolchain.toml   shared toolchain pin (stable + rustfmt/clippy/rust-src)
-├── crates/omni-core      L0 leaf — no_std-capable, REQ-tagged, fuzzed, benched
-├── crates/omni-service   L3 composition — axum, health/ready, graceful shutdown
-├── crates/omni-cli       clap binary composing on omni-core
+├── crates/               L0 kits — one concern each, no runtime deps between kits
+│   ├── totp-kit          HOTP/TOTP + base32 + vendored SHA/HMAC (fuzzed, benched)
+│   ├── otpauth-kit       otpauth:// zero-copy ingestion (ADR-0014)
+│   ├── paper-kit         backup-paper framing with bytewise caps
+│   ├── secmem-kit        secret hygiene + the ADR-0011 guarded slab arena (L1)
+│   ├── hlc-kit           bounded hybrid logical clocks (ADR-0012)
+│   ├── orset-kit         observed-remove set CRDT core
+│   └── aof-kit           authenticated append-only frame log (ADR-0013)
+├── crates/keymoat-cli    example clap binary — prints the current TOTP (→ totp-kit)
 ├── xtask/                workspace task runner (scripts stay canonical)
 ├── fuzz/                 cargo-fuzz harnesses
 ├── supply-chain/         cargo-vet (audits + imports)
@@ -59,7 +65,6 @@ in) is the package source of truth.
 ## Dependency graph
 
 ```
-omni-cli ──────┐
-              ├─→ omni-core   (L0)
-omni-service ─┘
+keymoat-cli ──→ totp-kit   (the one runtime edge; kits stay peers)
+secmem-kit ──dev──→ totp-kit   (arena slot-ingestion tests only)
 ```
