@@ -1,0 +1,5 @@
+_commit: v0.1.4-17-g4edaddc
+_src_path: gh:WyattAu/OmniRust-template
+exclude:
+- copier.yml
+project_name: keymoat

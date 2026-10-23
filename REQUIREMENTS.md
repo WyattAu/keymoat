@@ -1,0 +1,83 @@
+# Requirements — Keymoat
+
+Numbered, testable requirements. Every requirement maps to at least one named
+test/script check; every security-relevant check cites at least one
+requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
+
+## Toolchain (inherited from OmniRust-template, unchanged)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-T-001 | `make ci` runs the same scripts CI runs; no CI-only steps | MUST |
+| REQ-T-002 | Fresh clone → green `make ci` inside the devcontainer with zero manual steps | MUST |
+| REQ-T-003 | Both devcontainer flavors (image, nix) build and reach green CI | MUST |
+| REQ-T-004 | Monorepo layout demonstrates one internal dependency between packages | MUST |
+| REQ-T-005 | CI workflows run with least-privilege `permissions:` blocks | MUST |
+
+## Crypto (totp-kit, L0)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-001 | OTP and base32 paths reject invalid input with typed `Err`, never panic | MUST |
+| REQ-002 | HOTP/TOTP match the RFC 4226 §D and RFC 6238 §B test vectors (all three SHA variants) | MUST |
+| REQ-003 | Secrets shorter than 128 bits are rejected at the OTP layer (RFC 4226 §4 R6) | MUST |
+| REQ-004 | `T` is `u64`; no 32-bit counter truncation (RFC 6238 §4.2, post-2038) | MUST |
+| REQ-005 | Verification drift windows are bounded and oversized windows fail closed (RFC 6238 §6) | MUST |
+| REQ-006 | The crate is `no_std`-checkable; `std` is a default-on feature, never silently required | SHOULD |
+
+## Provisioning (base32, RFC 4648/6030)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-010 | Base32 decode/encode round-trips and rejects non-alphabet bytes | MUST |
+
+## Ingestion (otpauth-kit, L0 — ADR-0014)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-011 | URI parsing is zero-allocation and reports fields as offset spans into the caller-owned input, never borrowed handles | MUST |
+| REQ-012 | Every malformed URI is a typed `ParseError`; the parser is a total function | MUST |
+| REQ-013 | Input/field/scratch/buffer caps are enforced with typed `*:TooSmall`/`TooLong` errors | MUST |
+| REQ-014 | Base32 decodes straight into a caller-provided target (arena slot), never a fresh allocation | MUST |
+
+## Consistency (hlc-kit, L0 — ADR-0012)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-301 | `(l, c)` never regresses and same-tick overflow is a typed error with state untouched | MUST |
+| REQ-302 | A peer stamping beyond `MAX_SKEW_MS` is rejected, quarantined, and leaves state bit-identical; quarantine never auto-clears | MUST |
+
+## Storage framing (aof-kit, L0 — ADR-0013)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-401 | Recovery is an honest, total scan: typed `CorruptFrame`/`EpochMismatch`, power-loss torn tails reported (`trailing_partial`), never silently tolerated | MUST |
+| REQ-402 | Frames are fixed-size by creation; no magic bytes, no public length field | MUST |
+| REQ-403 | Reordering, elision and mid-log corruption are detected by the MAC chain, not just per-frame bit flips | MUST |
+| REQ-404 | Frame counters are derived from the log's resume point and never reused | MUST |
+| REQ-405 | Truncation at every byte offset recovers to the authentic prefix (≡ frame-aligned recovery) | MUST |
+
+## Traceability Matrix
+
+| Requirement | Check (script, test) | Property class |
+|-------------|----------------------|----------------|
+| REQ-T-001 | `make ci` == `.github/workflows/ci.yml` step list | structural |
+| REQ-T-005 | grep gate in `scripts/check-contract.sh` | structural |
+| REQ-001 | proptest `parse_never_panics`, fuzz target `parse_pub_id` | property |
+| REQ-002 | `rfc4226_appendix_d_vectors`, `rfc6238_appendix_b_vectors` | conformance |
+| REQ-003 | `rejects_short_secret` (otp + cli) | unit |
+| REQ-004 | `rfc6238_appendix_b_vectors` (row at T = 20 000 000 000) | conformance |
+| REQ-005 | `verify_accepts_exact_and_bounded_drift`, `window` cap | unit |
+| REQ-006 | `no-default-features` CI leg; `#![cfg_attr(not(feature = "std"), no_std)]` | structural |
+| REQ-010 | `base32_round_trips`, `base32_rejects_invalid` | unit + property (fuzz) |
+| REQ-011 | proptest `parse_never_panics_and_spans_in_bounds` (otpauth-kit) | property |
+| REQ-012 | `rejects_malformed_uris` (otpauth-kit: every error variant exercised) | unit |
+| REQ-013 | `percent_scratch_cap_is_typed`, `undersized_recovery_target_is_typed` | unit |
+| REQ-014 | `base32_rfc4648_vectors` (RFC 4648 strings; decode into caller target) | conformance |
+| REQ-301 | `clock_never_regresses_physically`, `counter_overflow_is_typed`, proptest `monotonic_under_any_interleaving` | unit + property |
+| REQ-302 | `future_stamp_is_quarantined_without_state_change`, proptest `every_future_stamp_is_quarantined` | unit + property |
+| REQ-401 | `mid_log_corruption_is_typed_at_exact_index`, `trailing_torn_frame_is_reported_not_error`, proptest `single_mutation_is_typed_at_exact_frame` | unit + property |
+| REQ-402 | `oversized_payload_is_typed`; `no magic`/no-field is structural (fixed const frame, u16 length inside the authenticated body) | unit + structural |
+| REQ-403 | `elision_is_detected`, `reorder_is_detected`, `wrong_salt_is_epoch_mismatch` | unit |
+| REQ-404 | `same_payload_different_counters_differ` | unit |
+| REQ-405 | `exhaustive_truncation_recovers_prefix` (ADR-0013 §4 power-loss enumeration) | exhaustive |

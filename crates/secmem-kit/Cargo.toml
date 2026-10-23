@@ -1,0 +1,25 @@
+[package]
+name = "secmem-kit"
+description = "Secret-memory primitives — redaction types and zero-on-drop storage (L1 pattern)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []
+
+[dev-dependencies]
+proptest.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[target.'cfg(loom)'.dev-dependencies]
+loom = "0.7"
+
+[lints]
+workspace = true
