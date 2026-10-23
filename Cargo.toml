@@ -38,6 +38,13 @@ criterion = "0.7"
 proptest = "1"
 libc = "0.2"
 
+# ADR-0015 §1: a panic in the daemon aborts instead of unwinding formatted
+# secrets through landing pads; overflow checks survive release because a
+# wrapped integer is a correctness bug in a secrets vault, not a performance
+# trade. codegen-units = 1 + fat LTO stays `make repro`-deterministic.
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
+overflow-checks = true
+panic = "abort"
+strip = "symbols"
