@@ -32,6 +32,7 @@ multiple_crate_versions = "allow"
 # Internal deps carry explicit versions: workspace path + version keeps
 # cargo-deny's wildcard check green and makes crates.io publishing work.
 totp-kit = { path = "crates/totp-kit", version = "0.1.0" }
+secmem-kit = { path = "crates/secmem-kit", version = "0.1.0" }
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 criterion = "0.7"

@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 totp-kit.workspace = true
+secmem-kit.workspace = true
 clap.workspace = true
 thiserror.workspace = true
 

@@ -32,7 +32,7 @@ keymoat/
 │   ├── hlc-kit           bounded hybrid logical clocks (ADR-0012)
 │   ├── orset-kit         observed-remove set CRDT core
 │   └── aof-kit           authenticated append-only frame log (ADR-0013)
-├── crates/keymoat-cli    example clap binary — prints the current TOTP (→ totp-kit)
+├── crates/keymoat-cli    example clap binary — prints the current TOTP (→ totp-kit, secmem-kit)
 ├── xtask/                workspace task runner (scripts stay canonical)
 ├── fuzz/                 cargo-fuzz harnesses
 ├── supply-chain/         cargo-vet (audits + imports)
@@ -65,6 +65,7 @@ in) is the package source of truth.
 ## Dependency graph
 
 ```
-keymoat-cli ──→ totp-kit   (the one runtime edge; kits stay peers)
-secmem-kit ──dev──→ totp-kit   (arena slot-ingestion tests only)
+keymoat-cli ──→ totp-kit        (TOTP logic)
+keymoat-cli ──→ secmem-kit      (LatchedAllocator as #[global_allocator], arena latch — ADR-0011 §4 / ADR-0015 §2)
+secmem-kit ──dev──→ totp-kit    (arena slot-ingestion tests only)
 ```

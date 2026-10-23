@@ -1,5 +1,8 @@
 //! Integration test: spawns the real binary (`CARGO_BIN_EXE_*`) so `main`
-//! itself is exercised — the coverage gate counts it.
+//! itself is exercised — the coverage gate counts it. Every run also
+//! re-proves ADR-0011 §4's zero-malloc claim transitively: the binary's
+//! global allocator aborts on any allocation inside the armed latch window,
+//! so a success exit code means the TOTP hot path never allocated.
 
 use std::process::Command;
 
@@ -27,4 +30,21 @@ fn rejects_short_secret() {
     let Ok(out) = out else { return };
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("shorter than 16"));
+}
+
+// ADR-0015 §3 skeleton surface: the posture report is a real binary output.
+// The dynamic host-native build reports its own interpreter (AT_BASE) and
+// AT_SECURE; both facts must render no matter what they evaluate to.
+#[test]
+#[cfg(target_os = "linux")]
+fn startup_posture_report_renders_the_gate_facts() {
+    let out = Command::new(env!("CARGO_BIN_EXE_keymoat-cli"))
+        .arg("--startup-posture")
+        .output();
+    assert!(out.is_ok(), "binary runs: {out:?}");
+    let Ok(out) = out else { return };
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("startup-posture"), "{stdout}");
+    assert!(stdout.contains("AT_SECURE="), "{stdout}");
 }

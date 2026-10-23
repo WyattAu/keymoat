@@ -607,12 +607,20 @@ pub mod hmac {
         Empty,
     }
 
+    /// The largest HMAC block size across the algorithms (RFC 2104 §2: 128
+    /// for SHA-512, 64 for the SHA-1/SHA-256 family).
+    const MAX_BLOCK_LEN: usize = 128;
+
     /// A prepared HMAC key: RFC 2104 §2 blockification (long keys are
-    /// digested to block size) plus precomputed ipad/opad.
+    /// digested to block size) plus precomputed ipad/opad. The pads are
+    /// fixed-size (`MAX_BLOCK_LEN` always, only the first `block_len` bytes
+    /// are ever fed to the hashers) so `Key::new` never allocates: the TOTP
+    /// hot path stays inside the allocator-abort latch's zero-malloc proof
+    /// (ADR-0011 §4, exercised end-to-end by the keymoat-cli binary).
     #[derive(Clone, Debug)]
     pub struct Key {
-        ipad: Vec<u8>,
-        opad: Vec<u8>,
+        ipad: [u8; MAX_BLOCK_LEN],
+        opad: [u8; MAX_BLOCK_LEN],
         alg: Algorithm,
     }
 
@@ -630,17 +638,22 @@ pub mod hmac {
             if key.is_empty() {
                 return Err(KeyError::Empty);
             }
-            let block = alg.block_len();
-            let blockified: alloc::borrow::Cow<'_, [u8]> = if key.len() > block {
-                alloc::borrow::Cow::Owned(hash(alg, key).as_bytes().to_vec())
+            let mut ipad = [0x36_u8; MAX_BLOCK_LEN];
+            let mut opad = [0x5c_u8; MAX_BLOCK_LEN];
+            if key.len() > alg.block_len() {
+                // RFC 2104 §2: keys longer than the block are replaced by
+                // their digest. Every digest output fits its block (20 ≤ 64,
+                // 32 ≤ 64, 64 ≤ 128), so the xor below never truncates real
+                // material; both loops stay iterator-based (no indexing).
+                for (i, b) in hash(alg, key).as_bytes().iter().enumerate() {
+                    ipad[i] ^= *b;
+                    opad[i] ^= *b;
+                }
             } else {
-                alloc::borrow::Cow::Borrowed(key)
-            };
-            let mut ipad = alloc::vec![0x36_u8; block];
-            let mut opad = alloc::vec![0x5c_u8; block];
-            for (i, b) in blockified.iter().enumerate() {
-                ipad[i] ^= *b;
-                opad[i] ^= *b;
+                for (i, b) in key.iter().enumerate() {
+                    ipad[i] ^= *b;
+                    opad[i] ^= *b;
+                }
             }
             Ok(Self { ipad, opad, alg })
         }
@@ -648,10 +661,13 @@ pub mod hmac {
         /// Compute HMAC over a message.
         #[must_use]
         pub fn hmac(&self, msg: &[u8]) -> Digest {
-            let mut inner = Self::prefix(self.alg, &self.ipad);
+            // Only the first `block_len` bytes of each pad are HMAC input;
+            // the tail beyond the block is flat-fill and never hashed.
+            let block = self.alg.block_len();
+            let mut inner = Self::prefix(self.alg, &self.ipad[..block]);
             inner.update(msg);
             let inner_digest = inner.finalize();
-            let mut outer = Self::prefix(self.alg, &self.opad);
+            let mut outer = Self::prefix(self.alg, &self.opad[..block]);
             outer.update(inner_digest.as_bytes());
             outer.finalize()
         }
