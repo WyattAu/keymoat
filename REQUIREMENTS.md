@@ -55,6 +55,7 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-111 | Allocations come only in fixed classes 64/256/1024/8192 via atomic bitmap freelists; exhaustion is a typed `NoCapacity` — no grow, no variable-size allocation | MUST |
 | REQ-112 | Init kernel-verifies the locking from `/proc/self/smaps` (or `lo` flag) *before* zeroing dumpable; anything less is a typed startup failure, never a degraded mode | MUST |
 | REQ-113 | Slot bytes are volatile-zeroed with a compiler fence on drop and on explicit zeroize; `stack_wash` scrubs the stack; the latch makes any post-latch allocation abort | MUST |
+| REQ-114 | Every slot's bytes carry an integrity tag: init seals the pristine all-zero state, drop re-seals it, and every claim re-verifies the parked window; a mismatch is a typed fail-fast error and the slot is poisoned out of its freelist; in-use checking is explicit (`seal` after filling secrets, `verify` before trusting them) | MUST |
 
 ## Paper backup (paper-kit, L0)
 
@@ -108,6 +109,7 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-111 | `req111_exhaustion_is_typed_and_total`, `class_fitting_lengths_and_indices`, `stress_alloc_free_roundtrip_multithread` | unit |
 | REQ-112 | `req112_verified_locking_layout_and_initial_capacity` (assert before + after init; runs *pre*-dumpable-zero by construction) | unit (kernel-verified) |
 | REQ-113 | `req113_drop_zeroizes_recycled_slots`, `explicit_zeroize_wipes_before_further_use`, `latch_toggle_and_armed_hot_path`, `stack_wash_smoke` | unit |
+| REQ-114 | `req114_pristine_seal_and_verify_roundtrip`, `req114_parked_bitflip_is_typed_and_poisons_the_slot` | unit |
 | REQ-100 | `redaction_holds`, `redaction_survives_pretty`, `debug_impls_never_render_slot_contents` | unit |
 | REQ-101 | `truncate_zeroes_tail`, `load_zeroes_stale_tail`, `explicit_handoff_zeroes` | unit |
 | REQ-201 | `frames_recover_round_trip`, `crc_errors_are_typed`, `missing_chunk_is_detected`, `duplicate_chunk_is_detected`, `crc32_reference` | unit |

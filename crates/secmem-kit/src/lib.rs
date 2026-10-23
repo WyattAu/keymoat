@@ -11,10 +11,11 @@
 //! REQ-100: secret material never renders in `Debug`/`Display` output.
 //! REQ-101: byte buffers are overwritten with zeros on drop or shrink.
 //!
-//! The guarded-slab arena (REQ-110..113) lives in [`arena`] per ADR-0011:
+//! The guarded-slab arena (REQ-110..114) lives in [`arena`] per ADR-0011:
 //! one `mmap` with `PROT_NONE` guards, `mlock`ed slab, verified locking via
 //! `/proc/self/smaps`, size-class bitmap freelists, zeroizing slot drops,
-//! and an allocator-abort latch for the daemon's zero-malloc posture.
+//! per-slot integrity tags verified on every claim (REQ-114), and an
+//! allocator-abort latch for the daemon's zero-malloc posture.
 //! On non-Linux targets (and in `no_std` builds) the arena module is
 //! compiled out; the crate keeps its portable safe surface there.
 

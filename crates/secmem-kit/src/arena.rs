@@ -43,14 +43,17 @@
 //!   scratch wash; and [`LatchedAllocator`] aborts on any allocation
 //!   after [`latch`], making the daemon's cryptographic hot path provably
 //!   non-allocating in tests (no `LD_PRELOAD` harness; ADR-0011 §4).
-//!
-//! # Placement note
-//!
-//! The per-slot integrity MAC (ADR-0011 §7, Rowhammer posture) is a
-//! deliberate follow-up: it needs a hash chain over slot contents that is
-//! cheap enough for the HUD path and lands with the daemon's key-binding
-//! crate. It is called out in `REQUIREMENTS.md` as such, not silently
-//! dropped.
+//! - **REQ-114 (slot integrity, ADR-0011 §7)**: every slot's bytes carry
+//!   an integrity tag. Init seals the pristine all-zero state, drop
+//!   re-seals it, and every claim re-verifies the parked window — a
+//!   mismatch is a typed fail-fast error and the slot is poisoned out of
+//!   its freelist. In-use coverage is explicit: [`ArenaSlot::seal`] after
+//!   filling secrets, [`ArenaSlot::verify`] before trusting them. The
+//!   primitive is the two-lane FNV mix with key-mixed seeds (ADR-0009
+//!   hand-rolled placeholder posture, same family as aof-kit's frame
+//!   chain) — the daemon's key-binding crate swaps in the keyed
+//!   cryptographic primitive (VMK-derived, ADR-0010) when it lands; the
+//!   API shape stays.
 //!
 //! # Safety
 //!
@@ -169,6 +172,17 @@ pub enum ArenaError {
         /// Total slots the class region carries.
         capacity: usize,
     },
+    /// A slot's integrity tag no longer matches its contents (REQ-114 /
+    /// ADR-0011 §7: fail-fast — the daemon policy is to abort on this).
+    /// On the claim path the affected slot stays claimed: it is poisoned,
+    /// never trusted or reused again (the class's usable capacity shrinks).
+    #[error("integrity tag mismatch: class {:?} slot {slot_ix}", .class)]
+    IntegrityMismatch {
+        /// The class of the corrupted slot.
+        class: SlotClass,
+        /// The corrupted slot's index in its class region.
+        slot_ix: usize,
+    },
 }
 
 /// Arena configuration (pre-syscall validation; a `BadConfig` error is
@@ -179,13 +193,22 @@ pub struct ArenaConfig {
     /// at least 8 so each of the four class regions is divisible by the
     /// 8192-byte class. Default: 64 pages (256 KiB on `4k` pages).
     pub slab_pages: usize,
+    /// The 32-byte integrity key mixed into every slot tag (REQ-114). The
+    /// daemon's key-binding crate supplies the VMK-derived key (ADR-0010,
+    /// ADR-0011 §7); the all-zero default means a *structural* posture
+    /// only — bit flips are still detected, but a value that knows the
+    /// scheme could forge tags until the real key is in place.
+    pub integrity_key: [u8; 32],
 }
 
 impl ArenaConfig {
-    /// Default config: 64 pages.
+    /// Default config: 64 pages, structural (zero-key) slot integrity.
     #[must_use]
     pub const fn new() -> Self {
-        Self { slab_pages: 64 }
+        Self {
+            slab_pages: 64,
+            integrity_key: [0_u8; 32],
+        }
     }
 }
 
@@ -195,10 +218,20 @@ impl Default for ArenaConfig {
     }
 }
 
+/// A stored integrity tag: two atomic lanes (REQ-114). Tags are stored
+/// `Release` before the slot parks and loaded `Acquire` before a claim's
+/// content reads — the same happens-before edge the freelist bit uses.
+struct SlotTag {
+    lane_a: AtomicU64,
+    lane_b: AtomicU64,
+}
+
 /// One size class's atomic bitmap freelist: set bit = claimed slot.
 struct ClassList {
     /// ADF-0011 §2: `u64::trailing_zeros` O(1) claiming — one bit per slot.
     bits: Vec<AtomicU64>,
+    /// REQ-114: one integrity tag per slot, parallel to the freelist.
+    tags: Vec<SlotTag>,
     /// Offsets from the slab base (bytes).
     class_base: usize,
     slot_len: usize,
@@ -210,9 +243,34 @@ impl ClassList {
         let words = capacity.div_ceil(64);
         Self {
             bits: (0..words).map(|_| AtomicU64::new(0)).collect(),
+            tags: (0..capacity)
+                .map(|_| SlotTag {
+                    lane_a: AtomicU64::new(0),
+                    lane_b: AtomicU64::new(0),
+                })
+                .collect(),
             class_base,
             slot_len,
             capacity,
+        }
+    }
+
+    /// The stored tag lanes of `slot_ix` (`Acquire`-ordered: a claimer's
+    /// content reads happen after the tag load).
+    fn stored_tag(&self, slot_ix: usize) -> (u64, u64) {
+        let Some(tag) = self.tags.get(slot_ix) else {
+            // Unreachable by construction (slot_ix < capacity); an answer
+            // no legitimate tag ever equals keeps the verify path total.
+            return (u64::MAX, u64::MAX);
+        };
+        (tag.lane_a.load(Acquire), tag.lane_b.load(Acquire))
+    }
+
+    /// Persist a tag (`Release`-ordered: every later claim's verify sees it).
+    fn save_tag(&self, slot_ix: usize, lane_a: u64, lane_b: u64) {
+        if let Some(tag) = self.tags.get(slot_ix) {
+            tag.lane_a.store(lane_a, Release);
+            tag.lane_b.store(lane_b, Release);
         }
     }
 
@@ -288,6 +346,7 @@ pub struct Arena {
     slab_len: usize,
     total: usize,
     classes: [ClassList; SlotClass::ALL.len()],
+    integrity_key: [u8; 32],
     dumpable_zeroed: bool,
 }
 
@@ -340,7 +399,8 @@ impl Arena {
         let base = base.get();
         // Roll back on any later failure (a leaked PROT_NONE VMA is the
         // failure mode we avoid).
-        let result = Self::init_locked(base, total, guard_len, slab_len, page);
+        let result =
+            Self::init_locked(base, total, guard_len, slab_len, page, config.integrity_key);
         if result.is_err() {
             // SAFETY: `base` is our own mapping and nothing escaped it.
             unsafe { libc::munmap(base as *mut libc::c_void, total) };
@@ -354,6 +414,7 @@ impl Arena {
         guard_len: usize,
         slab_len: usize,
         page: usize,
+        integrity_key: [u8; 32],
     ) -> Result<Self, ArenaError> {
         let slab_off = guard_len;
         let slab = base + slab_off;
@@ -387,9 +448,13 @@ impl Arena {
         })?;
         // 6. Kernel-verified locking (REQ-112) BEFORE prctl zeroes
         // dumpable — the ordering that keeps the check meaningful.
-        let arena = Self::assemble(base, total, guard_len, slab_len, page)?;
+        let arena = Self::assemble(base, total, guard_len, slab_len, page, integrity_key)?;
         arena.assert_layout()?;
         arena.assert_slab_locked()?;
+        // REQ-114: seed every slot's tag with the pristine (all-zero)
+        // tag — the kernel handed us zero pages, so the tags describe the
+        // actual contents from the first claim on.
+        arena.seal_pristine_tags();
         // 7. `PR_SET_DUMPABLE, 0`.
         // SAFETY: prctl has no pointer; errno is checked explicitly.
         errno_call("prctl", unsafe {
@@ -404,6 +469,7 @@ impl Arena {
         guard_len: usize,
         slab_len: usize,
         page: usize,
+        integrity_key: [u8; 32],
     ) -> Result<Self, ArenaError> {
         Ok(Self {
             base: NonZeroUsize::try_from(base)
@@ -413,6 +479,7 @@ impl Arena {
             slab_len,
             total,
             classes: class_lists(slab_len, page)?,
+            integrity_key,
             dumpable_zeroed: true,
         })
     }
@@ -476,6 +543,21 @@ impl Arena {
             )
             .filter(|o| *o < self.slab_len)
             .ok_or(ArenaError::BadConfig("slot offset escaped the slab"))?;
+        // REQ-114: re-verify the parked window's tag before handing the
+        // slot out. A mismatch is typed fail-fast and the slot stays
+        // claimed — poisoned, never trusted or released again.
+        // SAFETY: `offset..offset+slot_len` derives from this slot's live
+        // bitmap claim (bounds validated immediately above).
+        let bytes = unsafe { slice_from_raw(self.slab_ptr(), offset, list.slot_len) };
+        let (mixed_a, mixed_b) = mix_tag(
+            &self.integrity_key,
+            u64::try_from(class.index()).unwrap_or(u64::MAX),
+            u64::try_from(slot_ix).unwrap_or(u64::MAX),
+            bytes.iter().copied(),
+        );
+        if list.stored_tag(slot_ix) != (mixed_a, mixed_b) {
+            return Err(ArenaError::IntegrityMismatch { class, slot_ix });
+        }
         Ok(ArenaSlot {
             arena: self,
             class,
@@ -631,6 +713,57 @@ impl ArenaSlot<'_> {
         black_box(self.as_slice());
         compiler_fence(SeqCst);
     }
+
+    /// Seal the slot's CURRENT contents into its integrity tag (REQ-114 /
+    /// ADR-0011 §7). Call after filling secrets; [`Self::verify`] then
+    /// guards every later trust of the contents. The claim and drop paths
+    /// manage the pristine all-zero tag automatically in between, so the
+    /// parked window is protected without the caller doing anything.
+    pub fn seal(&mut self) {
+        let Some(list) = self.arena.classes.get(self.class.index()) else {
+            return;
+        };
+        // SAFETY: `offset..offset+len` derives from this slot's live claim.
+        let bytes = unsafe { slice_from_raw(self.arena.slab_ptr(), self.offset, self.len()) };
+        let (a, b) = mix_tag(
+            &self.arena.integrity_key,
+            u64::try_from(self.class.index()).unwrap_or(u64::MAX),
+            u64::try_from(self.slot_ix).unwrap_or(u64::MAX),
+            bytes.iter().copied(),
+        );
+        list.save_tag(self.slot_ix, a, b);
+    }
+
+    /// Typed integrity check of the current contents against the stored
+    /// tag (REQ-114 / ADR-0011 §7: fail-fast — the daemon policy aborts on
+    /// this error rather than trusting flipped bytes).
+    ///
+    /// # Errors
+    ///
+    /// [`ArenaError::IntegrityMismatch`] when the contents no longer match
+    /// the last seal (pristine-zero at claim time, explicit via
+    /// [`Self::seal`] afterwards).
+    pub fn verify(&self) -> Result<(), ArenaError> {
+        let Some(list) = self.arena.classes.get(self.class.index()) else {
+            return Err(ArenaError::BadConfig("class index out of range"));
+        };
+        // SAFETY: as `seal`; the claim provenance covers this slot only.
+        let bytes = unsafe { slice_from_raw(self.arena.slab_ptr(), self.offset, self.len()) };
+        let (a, b) = mix_tag(
+            &self.arena.integrity_key,
+            u64::try_from(self.class.index()).unwrap_or(u64::MAX),
+            u64::try_from(self.slot_ix).unwrap_or(u64::MAX),
+            bytes.iter().copied(),
+        );
+        if list.stored_tag(self.slot_ix) == (a, b) {
+            Ok(())
+        } else {
+            Err(ArenaError::IntegrityMismatch {
+                class: self.class,
+                slot_ix: self.slot_ix,
+            })
+        }
+    }
 }
 
 impl std::fmt::Debug for ArenaSlot<'_> {
@@ -650,6 +783,19 @@ impl Drop for ArenaSlot<'_> {
         unsafe { zeroize_range(ptr, self.len()) };
         // Ordering: zeroize happens-before the freelist bit release.
         compiler_fence(SeqCst);
+        // REQ-114: re-seal the pristine (all-zeros) tag for the parked
+        // window — the next claim re-verifies exactly this state. The
+        // zeroed bytes are known constants, so the tag is recomputed from
+        // them without any further memory read.
+        if let Some(list) = self.arena.classes.get(self.class.index()) {
+            let (a, b) = mix_tag(
+                &self.arena.integrity_key,
+                u64::try_from(self.class.index()).unwrap_or(u64::MAX),
+                u64::try_from(self.slot_ix).unwrap_or(u64::MAX),
+                core::iter::repeat_n(0_u8, self.len()),
+            );
+            list.save_tag(self.slot_ix, a, b);
+        }
         self.arena.release(self.class, self.slot_ix);
     }
 }
@@ -712,6 +858,84 @@ unsafe impl GlobalAlloc for LatchedAllocator {
     // SAFETY: dealloc of pre-latch blocks only; forwarding is exact.
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
         std::alloc::System.dealloc(ptr, layout);
+    }
+}
+
+// ------------------------------------------------------- integrity ----
+
+/// One FNV-1a lane (ADR-0009's hand-rolled posture; `wrapping_*` is the
+/// *intent* — a tag mixes, it does not trap).
+struct Lane {
+    h: u64,
+    prime: u64,
+}
+
+impl Lane {
+    fn mix(&mut self, byte: u8) {
+        self.h = (self.h ^ u64::from(byte)).wrapping_mul(self.prime);
+    }
+}
+
+/// The two lane primes (aof-kit's placeholder-chain constants).
+const LANE_PRIME_A: u64 = 0x0000_0100_0000_00b3;
+const LANE_PRIME_B: u64 = 0x0000_0100_0000_00c5;
+
+/// A 64-bit window of the integrity key, assembled by shifts — the
+/// workspace denies indexing, so no slicing happens anywhere.
+fn key_lane(key: &[u8; 32], offset: usize) -> u64 {
+    let mut lane = 0_u64;
+    for (i, byte) in key.iter().skip(offset).take(8).enumerate() {
+        lane |= u64::from(*byte) << (i * 8);
+    }
+    lane
+}
+
+/// The two-lane slot tag (ADR-0011 §7, REQ-114). The (class, slot) words
+/// bind the tag to its slot's identity in the seeds — tags cannot replay
+/// across slots — then a full pass over the slot's bytes mixes. The bytes
+/// are iterator-fed so the pristine path can mix *known* zeros without
+/// reading any memory.
+fn mix_tag(
+    key: &[u8; 32],
+    class_ix: u64,
+    slot_ix: u64,
+    bytes: impl Iterator<Item = u8>,
+) -> (u64, u64) {
+    let mut a = Lane {
+        h: key_lane(key, 0)
+            ^ slot_ix.rotate_left(17)
+            ^ class_ix.wrapping_mul(0x9e37_79b9_7f4a_7c15),
+        prime: LANE_PRIME_A,
+    };
+    let mut b = Lane {
+        h: key_lane(key, 8) ^ slot_ix.rotate_left(41) ^ class_ix.rotate_left(33),
+        prime: LANE_PRIME_B,
+    };
+    for byte in bytes {
+        a.mix(byte);
+        b.mix(byte);
+    }
+    (a.h, b.h)
+}
+
+impl Arena {
+    /// Seed every slot's tag with the pristine (all-zero) tag (REQ-114):
+    /// init's pages are kernel-zero, so the tags describe the actual
+    /// contents from the very first claim on. Iterator-fed zero bytes —
+    /// no memory reads, no tags computed from unverified data.
+    fn seal_pristine_tags(&self) {
+        for (class, list) in SlotClass::ALL.into_iter().zip(self.classes.iter()) {
+            let class_ix = u64::try_from(class.index()).unwrap_or(u64::MAX);
+            for slot_ix in 0..list.capacity {
+                let (a, b) = mix_tag(
+                    &self.integrity_key,
+                    class_ix,
+                    u64::try_from(slot_ix).unwrap_or(u64::MAX),
+                    core::iter::repeat_n(0_u8, class.slot_len()),
+                );
+                list.save_tag(slot_ix, a, b);
+            }
+        }
     }
 }
 
@@ -1226,6 +1450,67 @@ Locked: 7 kB
         assert_eq!(
             arena.free_count(SlotClass::Bytes256),
             arena.capacity(SlotClass::Bytes256) - 1
+        );
+    }
+
+    // REQ-114: pristine claims verify; unsealed writes fail the check until
+    // an explicit seal; drop re-zeros and re-seals for the parked window.
+    #[test]
+    fn req114_pristine_seal_and_verify_roundtrip() {
+        let _guard = CLAIM_LOCK.lock().expect("test claim lock poisoned");
+        let Some(arena) = arena() else { return };
+        let mut slot = arena.alloc(SlotClass::Bytes256).expect("alloc failed");
+        // A fresh claim verifies: init sealed the pristine zero state.
+        slot.verify().expect("pristine slot verifies");
+        // Unsealed writes break the check (the documented contract is
+        // write -> seal -> later verify).
+        slot.as_mut_slice().fill(0xA5);
+        assert!(matches!(
+            slot.verify(),
+            Err(ArenaError::IntegrityMismatch { .. })
+        ));
+        slot.seal();
+        slot.verify().expect("sealed contents verify");
+        // The drop path re-zeros AND re-seals the pristine tag.
+        drop(slot);
+        let mut recycled = arena.alloc(SlotClass::Bytes256).expect("re-claim failed");
+        assert!(recycled.as_slice().iter().all(|&b| b == 0));
+        recycled.verify().expect("parked window stayed intact");
+        // And a re-zeroed in-use slot matches the pristine tag again.
+        recycled.as_mut_slice().fill(0x00);
+        recycled
+            .verify()
+            .expect("re-zeroed contents match the pristine tag");
+    }
+
+    // REQ-114: a bit flip in a parked slot is caught at claim time, typed,
+    // fail-fast — and the poisoned slot leaves the freelist for good.
+    #[test]
+    fn req114_parked_bitflip_is_typed_and_poisons_the_slot() {
+        let _guard = CLAIM_LOCK.lock().expect("test claim lock poisoned");
+        let Some(arena) = arena() else { return };
+        let class = SlotClass::Bytes1024;
+        let before = arena.free_count(class);
+        // Park one slot: with the class fully free, the deterministic
+        // lowest-free-bit claim order makes its offsets exact.
+        let parked = arena.alloc(class).expect("alloc failed");
+        let slot_ix = parked.slot_ix;
+        let offset = parked.offset;
+        drop(parked);
+        // Flip one parked byte (Rowhammer posture simulation). SAFETY: under
+        // the claim lock no other thread claims in between; the byte lies
+        // inside the parked slot's own range.
+        let ptr = arena.slab_ptr().wrapping_add(offset + 17);
+        unsafe { ptr.write_volatile(0xFF) };
+        // The next claim of that slot refuses it, typed, and poisons it.
+        assert!(matches!(
+            arena.alloc(class),
+            Err(ArenaError::IntegrityMismatch { slot_ix: got, .. }) if got == slot_ix
+        ));
+        assert_eq!(
+            arena.free_count(class),
+            before - 1,
+            "poisoned slot must leave the freelist"
         );
     }
 }
