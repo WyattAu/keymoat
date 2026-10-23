@@ -19,7 +19,8 @@ pub const MAGIC: [u8; 2] = [0x4b, 0x4d];
 /// Format version 1.
 pub const VERSION: u8 = 1;
 
-/// Payload cap: hard memory bound on any parsed chunk (REQ-001/REQ-101).
+/// Payload cap: hard memory bound on any parsed chunk (REQ-201; the parser
+/// is also a total one, REQ-001).
 pub const MAX_CHUNK_PAYLOAD: usize = 2_000;
 
 /// Errors surfaced by chunking and recovery (REQ-001: typed, total parser).
@@ -40,7 +41,7 @@ pub enum PaperError {
     /// The frame was truncated.
     #[error("frame too short")]
     TooShort,
-    /// Payload exceeded [`MAX_CHUNK_PAYLOAD`] (REQ-101: parser is bounded).
+    /// Payload exceeded [`MAX_CHUNK_PAYLOAD`] (REQ-201: parser is bounded).
     #[error("chunk payload over the {MAX_CHUNK_PAYLOAD}-byte cap")]
     TooBig,
     /// A chunk was supplied twice during reassembly.

@@ -40,6 +40,13 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-013 | Input/field/scratch/buffer caps are enforced with typed `*:TooSmall`/`TooLong` errors | MUST |
 | REQ-014 | Base32 decodes straight into a caller-provided target (arena slot), never a fresh allocation | MUST |
 
+## Secret surface (secmem-kit, L0 — the portable, zero-unsafe part)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-100 | Secret wrappers never render contents through `Debug`, `Display`, or pretty-printing | MUST |
+| REQ-101 | Byte buffers are zeroed on drop and on truncation/shrink; explicit hand-off zeroes before the move | MUST |
+
 ## Secret memory (secmem-kit, L0 — ADR-0011)
 
 | ID | Requirement | Priority |
@@ -48,6 +55,20 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-111 | Allocations come only in fixed classes 64/256/1024/8192 via atomic bitmap freelists; exhaustion is a typed `NoCapacity` — no grow, no variable-size allocation | MUST |
 | REQ-112 | Init kernel-verifies the locking from `/proc/self/smaps` (or `lo` flag) *before* zeroing dumpable; anything less is a typed startup failure, never a degraded mode | MUST |
 | REQ-113 | Slot bytes are volatile-zeroed with a compiler fence on drop and on explicit zeroize; `stack_wash` scrubs the stack; the latch makes any post-latch allocation abort | MUST |
+
+## Paper backup (paper-kit, L0)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-201 | Backup chunking and recovery are total and bounded: framed chunks reassemble to the original bytes, and every malformed, corrupt, duplicated, incomplete or oversized input is a typed `PaperError` — never a panic | MUST |
+
+## Reconciliation CRDT (orset-kit, L0)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-200 | OR-Set merge is commutative, associative and idempotent — replicas that applied the same op multiset in any order converge after merging both ways | MUST |
+| REQ-202 | Removal tombstones only the add-tags the remover had observed; a concurrent add wins (add-wins OR-Set) | MUST |
+| REQ-203 | Tags are `(actor, counter)` pairs and per-replica counters are never reused, across adds and merges | MUST |
 
 ## Consistency (hlc-kit, L0 — ADR-0012)
 
@@ -87,6 +108,12 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-111 | `req111_exhaustion_is_typed_and_total`, `class_fitting_lengths_and_indices`, `stress_alloc_free_roundtrip_multithread` | unit |
 | REQ-112 | `req112_verified_locking_layout_and_initial_capacity` (assert before + after init; runs *pre*-dumpable-zero by construction) | unit (kernel-verified) |
 | REQ-113 | `req113_drop_zeroizes_recycled_slots`, `explicit_zeroize_wipes_before_further_use`, `latch_toggle_and_armed_hot_path`, `stack_wash_smoke` | unit |
+| REQ-100 | `redaction_holds`, `redaction_survives_pretty`, `debug_impls_never_render_slot_contents` | unit |
+| REQ-101 | `truncate_zeroes_tail`, `load_zeroes_stale_tail`, `explicit_handoff_zeroes` | unit |
+| REQ-201 | `frames_recover_round_trip`, `crc_errors_are_typed`, `missing_chunk_is_detected`, `duplicate_chunk_is_detected`, `crc32_reference` | unit |
+| REQ-200 | `converges_after_offline_adds`, proptest `converges_under_any_order` | unit + property |
+| REQ-202 | `remove_tombstones_only_observed` | unit |
+| REQ-203 | `tags_are_globally_unique_per_replica` | unit |
 | REQ-301 | `clock_never_regresses_physically`, `counter_overflow_is_typed`, proptest `monotonic_under_any_interleaving` | unit + property |
 | REQ-302 | `future_stamp_is_quarantined_without_state_change`, proptest `every_future_stamp_is_quarantined` | unit + property |
 | REQ-401 | `mid_log_corruption_is_typed_at_exact_index`, `trailing_torn_frame_is_reported_not_error`, proptest `single_mutation_is_typed_at_exact_frame` | unit + property |
