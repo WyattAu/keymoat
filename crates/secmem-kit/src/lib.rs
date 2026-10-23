@@ -1,21 +1,30 @@
 #![cfg_attr(not(feature = "std"), no_std)]
-#![forbid(unsafe_code)]
+// The workspace denies `unsafe_code`; `forbid` cannot be scoped, so it is
+// relaxed to `deny` here and re-allowed in exactly ONE module: `arena`
+// (ADR-0011 §6 records the decision and its SAFETY contract). Every other
+// module in this crate still has zero unsafe — the deny above plus the
+// scoped allow keep that greppable and lint-enforced.
+#![deny(unsafe_code)]
 //! Secret-memory primitives for the Keymoat workspace (L1 pattern: internal
 //! crate with no workspace runtime dependencies, alloc allowed).
 //!
 //! REQ-100: secret material never renders in `Debug`/`Display` output.
 //! REQ-101: byte buffers are overwritten with zeros on drop or shrink.
 //!
-//! The full locked-arena layer (guard pages, `mlock`, `PR_SET_DUMPABLE`) is
-//! the deliberate unsafe surface reserved for Phase 1 (REQUIREMENTS.md
-//! REQ-110..113); this skeleton provides the safe, testable API those
-//! primitives will hang off, so every consumer can be written and reviewed
-//! before any `unsafe` shows up in exactly one place per ADR-0009/0010.
+//! The guarded-slab arena (REQ-110..113) lives in [`arena`] per ADR-0011:
+//! one `mmap` with `PROT_NONE` guards, `mlock`ed slab, verified locking via
+//! `/proc/self/smaps`, size-class bitmap freelists, zeroizing slot drops,
+//! and an allocator-abort latch for the daemon's zero-malloc posture.
+//! On non-Linux targets (and in `no_std` builds) the arena module is
+//! compiled out; the crate keeps its portable safe surface there.
 
 extern crate alloc;
 
 use alloc::vec::Vec;
 use core::ops::{Deref, DerefMut};
+
+#[cfg(all(target_os = "linux", feature = "std"))]
+pub mod arena;
 
 /// Errors surfaced by secret-memory operations (REQ-001: typed, no panics).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

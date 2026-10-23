@@ -40,6 +40,15 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-013 | Input/field/scratch/buffer caps are enforced with typed `*:TooSmall`/`TooLong` errors | MUST |
 | REQ-014 | Base32 decodes straight into a caller-provided target (arena slot), never a fresh allocation | MUST |
 
+## Secret memory (secmem-kit, L0 — ADR-0011)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-110 | Secrets live in one guarded slab: `[guard: PROT_NONE][slab: RW, mlocked][guard: PROT_NONE]`, faulted in page-by-page, `MADV_DONTDUMP | MADV_DONTFORK`, `prctl(PR_SET_DUMPABLE, 0)` | MUST |
+| REQ-111 | Allocations come only in fixed classes 64/256/1024/8192 via atomic bitmap freelists; exhaustion is a typed `NoCapacity` — no grow, no variable-size allocation | MUST |
+| REQ-112 | Init kernel-verifies the locking from `/proc/self/smaps` (or `lo` flag) *before* zeroing dumpable; anything less is a typed startup failure, never a degraded mode | MUST |
+| REQ-113 | Slot bytes are volatile-zeroed with a compiler fence on drop and on explicit zeroize; `stack_wash` scrubs the stack; the latch makes any post-latch allocation abort | MUST |
+
 ## Consistency (hlc-kit, L0 — ADR-0012)
 
 | ID | Requirement | Priority |
@@ -74,6 +83,10 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-012 | `rejects_malformed_uris` (otpauth-kit: every error variant exercised) | unit |
 | REQ-013 | `percent_scratch_cap_is_typed`, `undersized_recovery_target_is_typed` | unit |
 | REQ-014 | `base32_rfc4648_vectors` (RFC 4648 strings; decode into caller target) | conformance |
+| REQ-110 | `req112_verified_locking_layout_and_initial_capacity` (guards + locking re-verified from procfs after init), `debug_impls_never_render_slot_contents` | unit |
+| REQ-111 | `req111_exhaustion_is_typed_and_total`, `class_fitting_lengths_and_indices`, `stress_alloc_free_roundtrip_multithread` | unit |
+| REQ-112 | `req112_verified_locking_layout_and_initial_capacity` (assert before + after init; runs *pre*-dumpable-zero by construction) | unit (kernel-verified) |
+| REQ-113 | `req113_drop_zeroizes_recycled_slots`, `explicit_zeroize_wipes_before_further_use`, `latch_toggle_and_armed_hot_path`, `stack_wash_smoke` | unit |
 | REQ-301 | `clock_never_regresses_physically`, `counter_overflow_is_typed`, proptest `monotonic_under_any_interleaving` | unit + property |
 | REQ-302 | `future_stamp_is_quarantined_without_state_change`, proptest `every_future_stamp_is_quarantined` | unit + property |
 | REQ-401 | `mid_log_corruption_is_typed_at_exact_index`, `trailing_torn_frame_is_reported_not_error`, proptest `single_mutation_is_typed_at_exact_frame` | unit + property |

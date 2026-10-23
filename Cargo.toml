@@ -36,6 +36,7 @@ clap = { version = "4", features = ["derive"] }
 thiserror = "2"
 criterion = "0.7"
 proptest = "1"
+libc = "0.2"
 
 [profile.release]
 lto = "thin"

@@ -1,6 +1,6 @@
 [package]
 name = "secmem-kit"
-description = "Secret-memory primitives — redaction types and zero-on-drop storage (L1 pattern)"
+description = "Secret-memory primitives — redaction types, zero-on-drop storage, and the ADR-0011 guarded slab arena (L1 pattern)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,9 +14,15 @@ std = []
 
 [dev-dependencies]
 proptest.workspace = true
+totp-kit.workspace = true
 
 [dependencies]
 thiserror.workspace = true
+
+# The ADR-0011 scoped-unsafe FFI boundary (mmap/mlock/madvise/prctl) is
+# Linux-only; other targets keep the crate's pure-Rust surface.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
 
 [target.'cfg(loom)'.dev-dependencies]
 loom = "0.7"
