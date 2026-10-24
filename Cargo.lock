@@ -433,6 +433,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "keymoat-daemon"
+version = "0.1.0"
+dependencies = [
+ "aof-kit",
+ "libc",
+ "secmem-kit",
+ "thiserror",
+ "totp-kit",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

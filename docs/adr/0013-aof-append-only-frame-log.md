@@ -1,8 +1,10 @@
 # 0013 — Storage engine: headerless append-only frame log (AOF)
 
 Date: 2026-10-23
-Status: Accepted (design cited by ADR-0010/0012; the framing codec is the
-`aof-kit` L0/L2 crate)
+Status: Accepted, in force — the framing codec is the `aof-kit` L0 crate,
+and §4/§5's durability and compaction mechanics are implemented as the
+durable state log in `keymoat-daemon` (REQ-502/503); the XChaCha20-Poly1305
+vendoring (§2) stays on the ADR-0009 path.
 
 ## Context
 

@@ -1,0 +1,28 @@
+[package]
+name = "keymoat-daemon"
+description = "Daemon layer — decrypt-on-use slot vault (ADR-0010 §5), Linux kernel keyring parking (ADR-0010 §4), and the durable AOF state log (ADR-0013 §4-5)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+secmem-kit.workspace = true
+totp-kit.workspace = true
+aof-kit.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
+
+# ADR-0010 §4's keyed-syscall seam is Linux-only; other targets keep the
+# crate's portable surface (keyring = numbers-only `libc` use, no paneled
+# keyring linking).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true

@@ -1,7 +1,10 @@
 # 0010 — Hardware-anchored key hierarchy (VMK / DEK, threshold-wrapped)
 
 Date: 2026-10-23
-Status: Accepted (design; goes into force as the daemon layer lands, ADR-0011/0013)
+Status: Accepted, in force — the Linux half landed as the `keymoat-daemon`
+L2 layer: kernel-keyring parking (§4) and decrypt-on-use over the SecArena
+(§5) are implemented and tested; the platform-share wrapping (macOS/Android
+§3 policies) and the epoch-rotation wiring (ADR-0012) remain open work.
 
 ## Context
 

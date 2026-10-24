@@ -88,6 +88,15 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-404 | Frame counters are derived from the log's resume point and never reused | MUST |
 | REQ-405 | Truncation at every byte offset recovers to the authentic prefix (≡ frame-aligned recovery) | MUST |
 
+## Vault daemon layer (keymoat-daemon, L2 — ADR-0010/0013), Linux
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-500 | A TOTP seed lives ciphertext in the SecArena under a VMK-derived wrap key; plaintext exists only inside the armed HMAC window, is wiped on every path, and every vault refusal (bounds, exhaustion, already-armed window, absent seed) is typed before or after — never a silent fallback | MUST |
+| REQ-501 | The unlocked VMK parks in the Linux kernel keyring (`user` type, TTL-enforced revocation); every keyring refusal is typed with the raw errno; TTL expiry, caps and ABI-width revisions fail closed | MUST |
+| REQ-502 | The durable vault state log is an AOF of fixed 4 KiB MAC-chained frames over a preallocated shape (no magic bytes, no size leakage); every append fsyncs; torn tails carry as absent and their counters are rewritten, never burned; unwritten regions read as zeros and are not corruption events | MUST |
+| REQ-503 | Compaction is a full copy into a fresh fixed-shape temp file under a new epoch salt, fsynced, `rename`d over the live log, then the parent directory fsynced; a leftover temp path is typed and the live log is never touched | MUST |
+
 ## Traceability Matrix
 
 | Requirement | Check (script, test) | Property class |
@@ -123,3 +132,7 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-403 | `elision_is_detected`, `reorder_is_detected`, `wrong_salt_is_epoch_mismatch` | unit |
 | REQ-404 | `same_payload_different_counters_differ` | unit |
 | REQ-405 | `exhaustive_truncation_recovers_prefix` (ADR-0013 §4 power-loss enumeration) | exhaustive |
+| REQ-500 | `req500_seed_is_ciphertext_at_rest_and_exact_in_window`, `req500_bounds_are_typed_before_any_slot_is_spent`, `req500_no_such_seed_is_typed`, `req500_exhaustion_is_typed_no_capacity`, `req500_window_already_armed_is_typed_and_leaves_the_outer_owner_intact` | unit |
+| REQ-501 | keyring: `park_unpark_round_trip_with_ttl`, `expired_ttl_unpark_is_typed`, `cap_and_ttl_violations_are_typed_before_any_syscall` | unit (kernel) |
+| REQ-502 | state: `req502_create_append_reopen_recovers_exactly_and_counters_resume`, `req502_torn_tail_is_carried_absent_and_its_counter_is_overwritten_not_burned`, `req502_mid_log_corruption_is_typed_at_exact_index`, `req502_not_initialized_and_bounds_and_full_are_typed`, `req503_exhaustive_truncation_recovers_the_authentic_prefix` (ADR-0013 §4 file-layer enumeration) | unit + exhaustive |
+| REQ-503 | state: `req503_compaction_is_a_full_copy_all_or_nothing_with_a_dir_fsync`, `req503_temp_exists_is_typed_and_live_log_is_untouched` | unit |
