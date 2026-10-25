@@ -22,6 +22,11 @@
 //!   and are never reused (REQ-404 at the file layer).
 //!   A file shorter than the salt region never took root — typed
 //!   [`StateError::NotInitialized`], not silence.
+//!   A caller *declaring* a shape intent ([`StateLog::open_shaped`])
+//!   hands the recovery its ground truth: a crash-shrunken (or
+//!   previously smaller) frame space re-extends to the intent — zeros
+//!   are the absent region — while a file larger than the intent is a
+//!   typed shape refusal rather than hidden authentic frames.
 //! - **Compaction is a full copy (§5).** Compaction re-emits every
 //!   authentic payload into a fresh fixed-shape temp file (fsync'd),
 //!   then `rename`s it over the live log, then `fsync`s the parent
@@ -100,6 +105,21 @@ pub enum StateError {
     /// loudly rather than guessed around.
     #[error("verified frame carries no payload span")]
     FrameShape,
+    /// The file's frame space disagrees with the caller's declared
+    /// shape intent ([`StateLog::open_shaped`]): an intent below the
+    /// file's bytes would hide authentic frames behind the recovery —
+    /// refused, the caller decides. (Re-extension in the other
+    /// direction is the *point* of the intent: the operator config is
+    /// the shape's ground truth, never the damaged file length.)
+    #[error(
+        "state shape mismatches the declared intent: the log holds {actual} frames, the intent is {intent}"
+    )]
+    ShapeIntent {
+        /// The caller's declared frame count.
+        intent: usize,
+        /// The frame count the file's bytes hold today.
+        actual: usize,
+    },
 }
 
 /// The file's fixed total byte shape (salt region + frame space).
@@ -145,8 +165,12 @@ pub struct StateLog {
     /// written zero region (which reads as silent absent frames).
     torn: bool,
     /// The frame space the file's current length holds (floor division).
-    /// Creation preallocates the full shape; a crash-shrunken file is
-    /// tolerated and appends grow the shape back exactly.
+    /// [`StateLog::create`] preallocates the full shape, and plain
+    /// [`StateLog::open`] derives this from the file's *current* length
+    /// (so a crash-shrunken file opens short, and only compaction can
+    /// rebuild a shape); [`StateLog::open_shaped`] recovers the
+    /// caller's declared intent instead — the absent region re-extends
+    /// with zeros and appends resume against the full shape.
     frames_present: usize,
 }
 
@@ -202,10 +226,55 @@ impl StateLog {
     /// (fail closed: the caller decides), a mid-log corruption is
     /// [`FramingError::CorruptFrame`].
     pub fn open(path: &Path) -> Result<Self, StateError> {
+        Self::open_inner(path, None)
+    }
+
+    /// Open with a declared shape intent (the operator's frame-budget
+    /// config — the same constant [`StateLog::create`] took). The file's
+    /// frame space recovers to the intent: a crash-shrunken (or
+    /// previously smaller) shape re-extends with zeros — the authentic
+    /// prefix and the absent region's semantics are unchanged — and a
+    /// file *larger* than the intent is a typed rejection, never a
+    /// truncation of authentic frames (the caller decides).
+    ///
+    /// # Errors
+    ///
+    /// Typed [`StateError`]: the same scan identities as [`open`], the
+    /// creation bounds on the intent ([`StateError::ShapeOutsideBound`]),
+    /// and [`StateError::ShapeIntent`] for a file beyond the intent.
+    pub fn open_shaped(path: &Path, max_frames: usize) -> Result<Self, StateError> {
+        Self::open_inner(path, Some(max_frames))
+    }
+
+    fn open_inner(path: &Path, intent: Option<usize>) -> Result<Self, StateError> {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
-        let file_len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
+        let mut file_len = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
         if file_len < SALT_REGION {
             return Err(StateError::NotInitialized);
+        }
+        if let Some(max_frames) = intent {
+            if max_frames == 0 || max_frames > MAX_FRAMES {
+                return Err(StateError::ShapeOutsideBound {
+                    offered: max_frames,
+                });
+            }
+            let intended = shaped_len(max_frames);
+            if file_len > intended {
+                return Err(StateError::ShapeIntent {
+                    intent: max_frames,
+                    actual: (file_len - SALT_REGION) / FRAME_LEN,
+                });
+            }
+            if file_len < intended {
+                // The declared intent is the shape's ground truth, not
+                // the damaged length: re-extend the absent region with
+                // zeros; the authentic prefix sits untouched. No fsync
+                // here — every append fsyncs its own frame, and a crash
+                // before one simply re-runs this recovery at the next
+                // open (recovery is at open, never sloppily late).
+                file.set_len(u64::try_from(intended).unwrap_or(u64::MAX))?;
+                file_len = intended;
+            }
         }
         let mut salt = [0_u8; SALT_LEN];
         read_at(&file, 0, &mut salt)?;
@@ -328,8 +397,10 @@ impl StateLog {
         let mac = CODEC.seal(&mut frame, &self.salt, counter_u64, &prev, payload)?;
         let write_offset = SALT_REGION + counter * FRAME_LEN;
         if write_offset + FRAME_LEN > SALT_REGION + self.frames_present * FRAME_LEN {
-            // Crash-retrieved shrink: grow the shape back to its
-            // creation constant (never past — the shape is fixed).
+            // Defensive only: `open_shaped` re-extends the shape before
+            // any counter can reach past it, so this is unreachable in
+            // every declared-intent flow — the check turns a length
+            // drift into a set_len, never a torn mid-file write.
             let target = SALT_REGION + (counter + 1) * FRAME_LEN;
             self.file.set_len(offset_u64(target))?;
         }
@@ -808,6 +879,89 @@ mod tests {
             [first, second] if first == &b"a".to_vec() && second == &b"b".to_vec() => {}
             other => panic!("recovered payloads drifted: {other:?}"),
         }
+        let _ = std::fs::remove_file(&path);
+    }
+
+    // REQ-502's shape intent: the operator config is the frame space's
+    // ground truth, never the crash-damaged file length. A shrunken
+    // shape re-extends to the declared intent and appends resume
+    // against the full frame space; a file larger than the intent is a
+    // typed refusal, never a truncation of authentic frames.
+    #[test]
+    fn req502_shrunken_shape_recovers_to_the_intent_and_mismatch_is_typed() {
+        let path = temp_path("shrunken-shape");
+        let mut log = StateLog::create(&path, salt(6), 8)
+            .map_err(|err| panic!("create failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        for word in [b"one".as_slice(), b"two", b"three"] {
+            let _ = log
+                .append(word)
+                .map_err(|err| panic!("append failed: {err:?}"))
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        }
+        drop(log);
+
+        // The crash's hand: sink the file into mid-frame-2 — the shape
+        // a kernel can leave behind a kill mid-append.
+        let raw = OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .map_err(|err| panic!("open failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let _ = raw
+            .set_len(offset_u64(super::SALT_REGION + 2 * super::FRAME_LEN + 64))
+            .map_err(|err| panic!("set_len failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        drop(raw);
+
+        // The declared intent recovers the shape: the authentic prefix
+        // stands — frame 2 itself loses its MAC tail to the shrink and
+        // is carried *absent*, exactly the torn-tail semantics — and
+        // appends no longer see the damaged length as their frame space.
+        let recovered = StateLog::open_shaped(&path, 8)
+            .map_err(|err| panic!("open_shaped failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(recovered.authentic(), 2);
+        match payloads_of(&recovered).as_slice() {
+            [one, two] if one == &b"one".to_vec() && two == &b"two".to_vec() => {}
+            other => panic!("recovered payloads drifted: {other:?}"),
+        }
+        // Counters resume into the shuffled slot (REQ-404): the next
+        // append lands at counter 2 and survives another reopen.
+        let mut resumed = recovered;
+        let counter = resumed
+            .append(b"three2")
+            .map_err(|err| panic!("append failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(counter, 2, "counters resume, never reuse");
+        drop(resumed);
+        let reopened = StateLog::open_shaped(&path, 8)
+            .map_err(|err| panic!("reopen failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(reopened.authentic(), 3);
+
+        // An intent below the file's frame space would hide authentic
+        // frames behind the recovery — typed refusal, bytes untouched.
+        match StateLog::open_shaped(&path, 2) {
+            Err(StateError::ShapeIntent {
+                intent: 2,
+                actual: 8,
+            }) => {}
+            Err(other) => panic!("expected ShapeIntent, got {other:?}"),
+            Ok(_) => panic!("expected ShapeIntent, but the open succeeded"),
+        }
+        // The bounds match create's: zero and over-cap are typed.
+        match StateLog::open_shaped(&path, 0) {
+            Err(StateError::ShapeOutsideBound { offered: 0 }) => {}
+            Err(other) => panic!("expected ShapeOutsideBound, got {other:?}"),
+            Ok(_) => panic!("expected ShapeOutsideBound, but the open succeeded"),
+        }
+        match StateLog::open_shaped(&path, super::MAX_FRAMES + 1) {
+            Err(StateError::ShapeOutsideBound { offered }) if offered == super::MAX_FRAMES + 1 => {}
+            Err(other) => panic!("expected ShapeOutsideBound, got {other:?}"),
+            Ok(_) => panic!("expected ShapeOutsideBound, but the open succeeded"),
+        }
+
         let _ = std::fs::remove_file(&path);
     }
 }

@@ -211,7 +211,14 @@ impl<'a> Runtime<'a> {
     }
 
     /// Restore the runtime: unpark the VMK (a zeroizing rehydration),
-    /// open the log, replay the authentic prefix, re-seal every record.
+    /// open the log under the declared shape intent, replay the
+    /// authentic prefix, re-seal every record.
+    ///
+    /// `max_frames` is the caller's frame-budget config — the same
+    /// constant [`Runtime::create`] took, and the recovery's ground
+    /// truth: a crash-shrunken log re-extends to it (ADR-0013 §3,
+    /// REQ-502), a log holding more frames than the intent is a typed
+    /// refusal ([`crate::state::StateError::ShapeIntent`]).
     ///
     /// Ordinals are the records' positions in the authentic prefix, so
     /// the per-record wrap keys reproduce exactly and the same codes
@@ -221,11 +228,17 @@ impl<'a> Runtime<'a> {
     ///
     /// Typed [`RuntimeError`] on every path: keyring rehydration
     /// (`Keyring`), master width ([`RuntimeError::MasterLength`]), log
-    /// open/replay (`State`), record shape ([`RuntimeError::RecordShape`]),
+    /// open/replay or a shape-intent mismatch (`State`), record shape
+    /// ([`RuntimeError::RecordShape`]),
     /// a foreign record tag ([`RuntimeError::ForeignRecord`]) and
     /// per-record vault faults (`Vault`). The runtime is discarded on
     /// any failure — nothing half-restored is ever returned.
-    pub fn restore(arena: &'a Arena, lease: Parked, path: &Path) -> Result<Self, RuntimeError> {
+    pub fn restore(
+        arena: &'a Arena,
+        lease: Parked,
+        path: &Path,
+        max_frames: usize,
+    ) -> Result<Self, RuntimeError> {
         let unparked = keyring::unpark(lease)?;
         if unparked.len() != VMK_LEN {
             return Err(RuntimeError::MasterLength {
@@ -236,7 +249,7 @@ impl<'a> Runtime<'a> {
         master.copy_from_slice(unparked.as_slice());
         drop(unparked);
 
-        let log = StateLog::open(path)?;
+        let log = StateLog::open_shaped(path, max_frames)?;
 
         // Boot path: replay the payloads into a bounded collector
         // (ciphertext only — the state layer re-verifies every frame on
