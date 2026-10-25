@@ -96,6 +96,8 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-501 | The unlocked VMK parks in the Linux kernel keyring (`user` type, TTL-enforced revocation); every keyring refusal is typed with the raw errno; TTL expiry, caps and ABI-width revisions fail closed | MUST |
 | REQ-502 | The durable vault state log is an AOF of fixed 4 KiB MAC-chained frames over a preallocated shape (no magic bytes, no size leakage); every append fsyncs; torn tails carry as absent and their counters are rewritten, never burned; unwritten regions read as zeros and are not corruption events | MUST |
 | REQ-503 | Compaction is a full copy into a fresh fixed-shape temp file under a new epoch salt, fsynced, `rename`d over the live log, then the parent directory fsynced; a leftover temp path is typed and the live log is never touched | MUST |
+| REQ-504 | Every daemon-layer operation (state log and runtime composition) is typed and total: no panic, no silent degradation, no half-torn state left looking real | MUST |
+| REQ-505 | The runtime composes the three layers: create parks the VMK kernel-side before the state log takes root (a park shadowed by a state failure is unwound — never an unrevoked orphan TTL key); restore rehydrates the VMK, replays the authentic prefix, re-seals every record, refuses wrong-width masters and foreign record tags typed, and reproduces the same codes; record ordinals are positions in the authentic prefix, stable across restart and compaction; records carry ciphertext only | MUST |
 
 ## Traceability Matrix
 
@@ -136,3 +138,5 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-501 | keyring: `park_unpark_round_trip_with_ttl`, `expired_ttl_unpark_is_typed`, `cap_and_ttl_violations_are_typed_before_any_syscall` | unit (kernel) |
 | REQ-502 | state: `req502_create_append_reopen_recovers_exactly_and_counters_resume`, `req502_torn_tail_is_carried_absent_and_its_counter_is_overwritten_not_burned`, `req502_mid_log_corruption_is_typed_at_exact_index`, `req502_not_initialized_and_bounds_and_full_are_typed`, `req503_exhaustive_truncation_recovers_the_authentic_prefix` (ADR-0013 §4 file-layer enumeration) | unit + exhaustive |
 | REQ-503 | state: `req503_compaction_is_a_full_copy_all_or_nothing_with_a_dir_fsync`, `req503_temp_exists_is_typed_and_live_log_is_untouched` | unit |
+| REQ-504 | state: every `StateError` variant exercised (`req502_*` failure suite); runtime: `RuntimeError` transparency + exact-record decode (`records_round_trip_and_bind_the_ordinal`, `records_misshape_refuse_to_decode`) | unit |
+| REQ-505 | runtime (integration, own process): `req505_provision_restarts_into_the_same_codes`, `req505_foreign_record_tag_is_typed`, `req505_wrong_width_master_is_refused_before_any_event`, `req505_state_refusal_surfaces_typed_through_create`, `req505_provision_refusals_pass_through_typed` | integration (keyring + arena) |

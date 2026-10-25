@@ -20,6 +20,12 @@
 //!   swaps exactly the primitive, not the API shape.
 //! - [`keyring`] (Linux only) — the unlocked VMK parks in the kernel
 //!   keyring with an enforced TTL (ADR-0010 §4, REQ-501).
+//! - [`runtime`] (Linux only) — the composition lifecycle (REQ-504/505):
+//!   create parks the VMK and roots a fresh state log; provision seals
+//!   a seed in the vault and appends its ciphertext record; code-for
+//!   computes inside the armed window; restore rehydrates the VMK,
+//!   replays the authentic prefix, and reproduces the same codes;
+//!   compaction rides the state layer's full-copy rename.
 //!
 //! Every operation is typed and total (pattern REQ-001): no panics, no
 //! silently degraded modes.
@@ -33,3 +39,6 @@ pub mod vault;
 
 #[cfg(all(target_os = "linux", feature = "std"))]
 pub mod keyring;
+
+#[cfg(all(target_os = "linux", feature = "std"))]
+pub mod runtime;

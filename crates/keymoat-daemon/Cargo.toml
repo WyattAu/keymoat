@@ -1,6 +1,6 @@
 [package]
 name = "keymoat-daemon"
-description = "Daemon layer — decrypt-on-use slot vault (ADR-0010 §5), Linux kernel keyring parking (ADR-0010 §4), and the durable AOF state log (ADR-0013 §4-5)"
+description = "Daemon layer — decrypt-on-use slot vault (ADR-0010 §5), Linux kernel keyring parking (ADR-0010 §4), the durable AOF state log (ADR-0013 §4-5), and the runtime lifecycle composing all three (park → state → vault, codes reproduced across restart)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

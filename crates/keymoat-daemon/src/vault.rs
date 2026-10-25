@@ -221,6 +221,56 @@ impl<'a> SeedVault<'a> {
         Ok(id)
     }
 
+    /// Re-seal a stored ciphertext verbatim into a fresh slot (the
+    /// recovery path, REQ-505). Where [`install`] takes plaintext, this
+    /// takes the exact ciphertext the previous process sealed — in as-is
+    /// under the next ordinal, no re-encryption — so the persisted
+    /// decrypt-on-use record reproduces the same wrap-key lineage and
+    /// the same codes. The caller asserts the record's authenticity at
+    /// its own layer (the runtime tags records under the master before
+    /// replaying them here); this method guarantees the vault-layer
+    /// shape: bounds typed before any slot is spent, arena faults typed
+    /// after, nothing silently re-wrapped.
+    ///
+    /// # Errors
+    ///
+    /// The same typed [`VaultError`] identity as [`install`].
+    pub fn restore(&mut self, ciphertext: &[u8]) -> Result<SeedId, VaultError> {
+        if ciphertext.len() < SEED_MIN {
+            return Err(VaultError::SeedTooShort {
+                need: ciphertext.len(),
+                min: SEED_MIN,
+            });
+        }
+        if ciphertext.len() > SEED_MAX {
+            return Err(VaultError::SeedTooLong {
+                need: ciphertext.len(),
+                max: SEED_MAX,
+            });
+        }
+        // Copy the `&'a Arena` out (not a reborrow) so the slot can be
+        // owned for longer than this method's borrow of `self`.
+        let arena: &'a Arena = self.arena;
+        let mut slot = arena.alloc(SlotClass::Bytes64)?;
+        let ordinal = u64::try_from(self.slots.len()).unwrap_or(u64::MAX);
+        for (tgt, src) in slot.as_mut_slice().iter_mut().zip(ciphertext.iter()) {
+            *tgt = *src;
+        }
+        // The ciphertext length equals the sealed length by construction
+        // (one class-64 slot holds SEED_MAX bytes); the try_from keeps
+        // the conversion total rather than trading a panic for a shape.
+        let seeded_len =
+            u8::try_from(ciphertext.len()).map_err(|_| VaultError::SlotShape("seed length"))?;
+        slot.seal();
+        let id = self.slots.len();
+        self.slots.push(Sealed {
+            slot,
+            seed_len: seeded_len,
+            ordinal,
+        });
+        Ok(id)
+    }
+
     /// Compute a TOTP for a sealed seed — decrypt-on-use, ADR-0010 §5.
     ///
     /// The window: scratch claim (claim-time tag verify) → explicit
@@ -310,8 +360,10 @@ impl Lane {
 }
 
 /// The 16-byte mix: two lanes seeded apart, mixed over `parts` — the
-/// return shape of the placeholder keystream segment.
-fn mix16(tag: u64, parts: &[&[u8]]) -> [u8; 16] {
+/// return shape of the placeholder keystream segment. The runtime's
+/// record tags reuse this exact mix (same posture, distinct domain
+/// constants) so the placeholder family stays one public seam wide.
+pub(crate) fn mix16(tag: u64, parts: &[&[u8]]) -> [u8; 16] {
     let mut a = Lane::new(tag ^ 0xA5A5_C0DE_0000_0001, 0x0000_0100_0000_00B3);
     let mut b = Lane::new(tag ^ 0x0F0F_1D1D_5A5A_0002, 0x0000_0100_0000_00C5);
     for part in parts {
@@ -518,5 +570,56 @@ mod tests {
             }
         }
         assert!(exhausted, "class-64 exhaustion never typed on this host");
+    }
+
+    #[test]
+    fn req500_restore_round_trips_the_exact_code() {
+        let Some(arena_ref) = arena() else { return };
+        let seed_bytes = seed(32);
+        // First process: install, capture the sealed ciphertext.
+        let stored = {
+            let mut vault = SeedVault::new(arena_ref, master());
+            let id = match vault.install(&seed_bytes) {
+                Ok(id_value) => id_value,
+                Err(err) => panic!("install failed: {err:?}"),
+            };
+            match vault.ciphertext(id) {
+                Ok(bytes) => bytes.to_vec(),
+                Err(err) => panic!("ciphertext read failed: {err:?}"),
+            }
+        };
+        // Recovery process: re-seal the stored ciphertext under the same
+        // master; the decrypt-on-use window must yield the exact code.
+        let mut restored = SeedVault::new(arena_ref, master());
+        let id = match restored.restore(&stored) {
+            Ok(id_value) => id_value,
+            Err(err) => panic!("restore failed: {err:?}"),
+        };
+        assert_eq!(id, 0, "restore assigns the next ordinal");
+        let code = match restored.code_at(id, Algorithm::Sha1, 12_345, Digits::SIX) {
+            Ok(code_value) => code_value,
+            Err(err) => panic!("code_at failed: {err:?}"),
+        };
+        let expected = match totp_with(&seed_bytes, 12_345, Digits::SIX, Algorithm::Sha1) {
+            Ok(expected_value) => expected_value,
+            Err(err) => panic!("direct totp failed: {err}"),
+        };
+        assert_eq!(code, expected, "restart must reproduce the exact code");
+        assert!(!is_latched(), "window must disarm on every outcome");
+    }
+
+    #[test]
+    fn req500_restore_bounds_match_install_before_any_slot_is_spent() {
+        let Some(arena_ref) = arena() else { return };
+        let mut vault = SeedVault::new(arena_ref, master());
+        match vault.restore(&seed(SEED_MIN - 1)) {
+            Err(VaultError::SeedTooShort { need, .. }) => assert_eq!(need, SEED_MIN - 1),
+            other => panic!("expected SeedTooShort, got {other:?}"),
+        }
+        match vault.restore(&seed(SEED_MAX + 1)) {
+            Err(VaultError::SeedTooLong { need, .. }) => assert_eq!(need, SEED_MAX + 1),
+            other => panic!("expected SeedTooLong, got {other:?}"),
+        }
+        assert_eq!(vault.sealed(), 0, "a refused restore spent nothing");
     }
 }
