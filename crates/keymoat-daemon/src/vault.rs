@@ -453,8 +453,22 @@ mod tests {
         key
     }
 
+    /// Serialize the vault tests across the vault's shared process-global
+    /// surface: the one static arena and the allocator latch `code_at`
+    /// arms (both live at process scope). Nastier in single-process
+    /// harnesses — coverage runs plain `cargo test`, where the tests are
+    /// threads — while nextest isolates every test into its own process
+    /// and the lock is uncontended there. (Same posture as secmem-kit's
+    /// arena-suite claim lock.) Every test takes the guard: the arena is
+    /// shared even where the latch is untouched.
+    fn surface_lock() -> std::sync::MutexGuard<'static, ()> {
+        static SURFACE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        SURFACE.lock().expect("vault test surface lock poisoned")
+    }
+
     #[test]
     fn req500_bounds_are_typed_before_any_slot_is_spent() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let mut vault = SeedVault::new(arena_ref, master());
         let short = seed(SEED_MIN - 1);
@@ -472,6 +486,7 @@ mod tests {
 
     #[test]
     fn req500_seed_is_ciphertext_at_rest_and_exact_in_window() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let mut vault = SeedVault::new(arena_ref, master());
         let seed_bytes = seed(32);
@@ -515,6 +530,7 @@ mod tests {
 
     #[test]
     fn req500_window_already_armed_is_typed_and_leaves_the_outer_owner_intact() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let mut vault = SeedVault::new(arena_ref, master());
         let seed_bytes = seed(32);
@@ -535,6 +551,7 @@ mod tests {
 
     #[test]
     fn req500_no_such_seed_is_typed() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let vault = SeedVault::new(arena_ref, master());
         assert!(matches!(
@@ -549,6 +566,7 @@ mod tests {
 
     #[test]
     fn req500_exhaustion_is_typed_no_capacity() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let mut vault = SeedVault::new(arena_ref, master());
         let seed_bytes = seed(32);
@@ -574,6 +592,7 @@ mod tests {
 
     #[test]
     fn req500_restore_round_trips_the_exact_code() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let seed_bytes = seed(32);
         // First process: install, capture the sealed ciphertext.
@@ -610,6 +629,7 @@ mod tests {
 
     #[test]
     fn req500_restore_bounds_match_install_before_any_slot_is_spent() {
+        let _surface = surface_lock();
         let Some(arena_ref) = arena() else { return };
         let mut vault = SeedVault::new(arena_ref, master());
         match vault.restore(&seed(SEED_MIN - 1)) {
