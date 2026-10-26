@@ -739,6 +739,26 @@ mod tests {
             Ok(_) => panic!("expected ShapeOutsideBound, but the shape was accepted"),
         }
 
+        // The cap itself is accepted, not merely outside it refused:
+        // create, append one record, and reopen under the same intent.
+        // (A `>` that slipped to `>=` at either bound would refuse
+        // exactly MAX_FRAMES.)
+        let path = temp_path("exact-cap");
+        let mut log = StateLog::create(&path, salt(1), MAX_FRAMES)
+            .map_err(|err| panic!("create at cap failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let _ = log
+            .append(b"cap")
+            .map_err(|err| panic!("append at cap failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        drop(log);
+        let capped = StateLog::open_shaped(&path, MAX_FRAMES)
+            .map_err(|err| panic!("open_shaped at cap failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(capped.authentic(), 1);
+        drop(capped);
+        let _ = std::fs::remove_file(&path);
+
         // Full is typed — a cue to compact, never a wrap.
         let path = temp_path("full");
         let mut log = StateLog::create(&path, salt(2), 1)
@@ -770,6 +790,18 @@ mod tests {
             }
             Err(other) => panic!("expected PayloadTooLarge, got {other:?}"),
             Ok(_) => panic!("expected PayloadTooLarge, but the payload was sealed"),
+        }
+        // The exact boundary holds: a full-body payload is neither
+        // below nor over the cap — it must seal (a `>` drifted to `>=`
+        // would refuse it).
+        let counter = log
+            .append(&vec![2_u8; body])
+            .map_err(|err| panic!("boundary append failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(counter, 0);
+        match payloads_of(&log).as_slice() {
+            [only] if only.len() == body && only[0] == 2 => {}
+            other => panic!("boundary payload drifted: {other:?}"),
         }
         let _ = std::fs::remove_file(&path);
     }
@@ -946,6 +978,31 @@ mod tests {
             Err(StateError::ShapeIntent {
                 intent: 2,
                 actual: 8,
+            }) => {}
+            Err(other) => panic!("expected ShapeIntent, got {other:?}"),
+            Ok(_) => panic!("expected ShapeIntent, but the open succeeded"),
+        }
+
+        // A partial frame sitting exactly at the salt-region's floor-
+        // division boundary still pins `actual` — the division must be
+        // over `file_len - SALT_REGION`, and ± the salt region must
+        // not drift the reported frame count.
+        let raw_frame_div = OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .map_err(|err| panic!("open failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let _ = raw_frame_div
+            .set_len(offset_u64(
+                super::SALT_REGION + 2 * super::FRAME_LEN + (super::FRAME_LEN - 63),
+            ))
+            .map_err(|err| panic!("set_len failed: {err:?}"))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        drop(raw_frame_div);
+        match StateLog::open_shaped(&path, 2) {
+            Err(StateError::ShapeIntent {
+                intent: 2,
+                actual: 2,
             }) => {}
             Err(other) => panic!("expected ShapeIntent, got {other:?}"),
             Ok(_) => panic!("expected ShapeIntent, but the open succeeded"),
