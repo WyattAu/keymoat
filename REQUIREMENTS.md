@@ -78,6 +78,14 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-301 | `(l, c)` never regresses and same-tick overflow is a typed error with state untouched | MUST |
 | REQ-302 | A peer stamping beyond `MAX_SKEW_MS` is rejected, quarantined, and leaves state bit-identical; quarantine never auto-clears | MUST |
 
+## Symmetric crypto (aead-kit, L0 — ADR-0017)
+
+| ID | Requirement | Priority |
+|----|-------------|----------|
+| REQ-020 | The vendored symmetric family matches its vectors: ChaCha20 (§2.3.2, §2.4.2, A.1, A.2), Poly1305 (§2.5.2, §2.6.2, A.3), ChaCha20-Poly1305 AEAD (§2.8.2, A.5), HChaCha20/XChaCha20/XChaCha20-Poly1305 (draft-irtf-cfrg-xchacha §2.2.1, A.1, A.2); the ciphers are self-inverse (encrypt twice ≡ identity) | MUST |
+| REQ-021 | Vendored paths refuse past 2^32 keystream blocks with a typed error *before* any reused block is emitted, never panic, and use no variable-time arithmetic on secret material; element access is fixed indices over fixed-size arrays — no `indexing_slicing` allow in M1 | MUST |
+| REQ-022 | The crate is `no_std`-checkable with `std` a default-on feature (ADR-0003 pattern) | SHOULD |
+
 ## Storage framing (aof-kit, L0 — ADR-0013)
 
 | ID | Requirement | Priority |
@@ -129,6 +137,9 @@ requirement. Doc comments on the implementing item carry `REQ-NNN` tags.
 | REQ-203 | `tags_are_globally_unique_per_replica` | unit |
 | REQ-301 | `clock_never_regresses_physically`, `counter_overflow_is_typed`, proptest `monotonic_under_any_interleaving` | unit + property |
 | REQ-302 | `future_stamp_is_quarantined_without_state_change`, proptest `every_future_stamp_is_quarantined` | unit + property |
+| REQ-020 | `rfc8439_quarter_round_vector`, `rfc8439_quarter_round_on_state`, `rfc8439_block_function_vector`, `rfc8439_appendix_a_block_vectors`, `rfc8439_stream_cipher_sunscreen`, `rfc8439_appendix_a_stream_vectors`, proptest `encrypt_in_place_is_involutive`, `rfc8439_poly1305_example_vector`, `rfc8439_poly1305_key_gen_vector`, `rfc8439_appendix_a_poly1305_vectors`, proptests `empty_message_authenticates_to_s`, `zero_r_authenticates_to_s_for_any_message`, `rfc8439_2_8_2_aead_encrypt`, `rfc8439_a5_aead_decrypt`, `aead_tampering_is_typed_and_leaves_buffer_untouched`, `aead_empty_message_roundtrip`, proptest `aead_encrypt_decrypt_roundtrip`, unit `parts_equal_mac_over_concatenation_for_adversarial_splits`, `draft_hchacha20_vector`, `draft_a1_xchacha20poly1305_aead`, `draft_a2_xchacha20_counter0`, `draft_a2_xchacha20_counter1`, `xchacha_tampering_is_typed_and_leaves_buffer_untouched`, `xchacha_subkey_halves_are_independent`, proptests `xchacha20_aead_encrypt_decrypt_roundtrip`, `xchacha20_stream_encrypt_decrypt_roundtrip` (aead-kit) | conformance + property |
+| REQ-021 | `counter_exhaustion_is_typed_before_any_reused_keystream`; fixed indices, no slicing allow, `forbid(unsafe_code)` (aead-kit) | unit + structural |
+| REQ-022 | `no-default-features` CI leg; `#![cfg_attr(not(feature = "std"), no_std)]` (aead-kit) | structural |
 | REQ-401 | `mid_log_corruption_is_typed_at_exact_index`, `trailing_torn_frame_is_reported_not_error`, proptest `single_mutation_is_typed_at_exact_frame` | unit + property |
 | REQ-402 | `oversized_payload_is_typed`; `no magic`/no-field is structural (fixed const frame, u16 length inside the authenticated body) | unit + structural |
 | REQ-403 | `elision_is_detected`, `reorder_is_detected`, `wrong_salt_is_epoch_mismatch` | unit |

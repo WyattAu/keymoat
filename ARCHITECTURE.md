@@ -26,6 +26,7 @@ keymoat/
 ├── rust-toolchain.toml   shared toolchain pin (stable + rustfmt/clippy/rust-src)
 ├── crates/               L0 kits — one concern each, no runtime deps between kits
 │   ├── totp-kit          HOTP/TOTP + base32 + vendored SHA/HMAC (fuzzed, benched)
+│   ├── aead-kit          vendored ChaCha20/Poly1305/XChaCha20-Poly1305 (ADR-0017)
 │   ├── otpauth-kit       otpauth:// zero-copy ingestion (ADR-0014)
 │   ├── paper-kit         backup-paper framing with bytewise caps
 │   ├── secmem-kit        secret hygiene + the ADR-0011 guarded slab arena (L1)

@@ -39,6 +39,7 @@ IDE/OS integration (nix flake, dual devcontainers, VS Code) — part of the
 ## What is inside
 
 ```
+crates/aead-kit       vendored ChaCha20/Poly1305/XChaCha20-Poly1305 primitives (L0; ADR-0017)
 crates/totp-kit       HOTP/TOTP + base32 + vendored SHA/HMAC (L0; fuzz + bench)
 crates/otpauth-kit    otpauth:// zero-copy ingestion (ADR-0014)
 crates/paper-kit      backup-paper framing with bytewise caps

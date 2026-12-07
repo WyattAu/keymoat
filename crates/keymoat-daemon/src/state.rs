@@ -503,6 +503,10 @@ impl StateLog {
 
 #[cfg(test)]
 mod tests {
+    // Test-only hard-stop panics carry the typed error in their message;
+    // the workspace `clippy::panic` denial targets production code paths.
+    #![allow(clippy::panic)]
+
     use super::{offset_u64, StateError, StateLog, MAX_FRAMES};
     use std::fs::OpenOptions;
     use std::io::{Seek, Write};

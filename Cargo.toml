@@ -31,6 +31,7 @@ multiple_crate_versions = "allow"
 [workspace.dependencies]
 # Internal deps carry explicit versions: workspace path + version keeps
 # cargo-deny's wildcard check green and makes crates.io publishing work.
+aead-kit = { path = "crates/aead-kit", version = "0.1.0" }
 totp-kit = { path = "crates/totp-kit", version = "0.1.0" }
 secmem-kit = { path = "crates/secmem-kit", version = "0.1.0" }
 aof-kit = { path = "crates/aof-kit", version = "0.1.0" }

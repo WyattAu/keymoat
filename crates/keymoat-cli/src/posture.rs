@@ -177,6 +177,10 @@ pub fn report_and_exit() -> ! {
 
 #[cfg(test)]
 mod tests {
+    // Test helpers hard-stop with `expect` (typed panic message); the
+    // workspace `clippy::expect_used` denial targets production paths.
+    #![allow(clippy::expect_used)]
+
     use super::{parse_auxv, StartupError, StartupPosture};
 
     /// Serialize `(tag, value)` pairs into auxv bytes.

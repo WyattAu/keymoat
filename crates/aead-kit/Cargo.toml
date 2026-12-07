@@ -1,0 +1,24 @@
+[package]
+name = "aead-kit"
+description = "Vendored symmetric primitives (RFC 8439 family: ChaCha20 → Poly1305 → AEAD; XChaCha20 per draft-irtf-cfrg-xchacha) — in-tree, dependency-free, forbid(unsafe_code), RFC-vector-verified (L0 pattern, ADR-0017)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[features]
+default = ["std"]
+# std — gates anything needing the OS (never silently degrade: whole items
+# are gated, matching the estate no_std policy, ADR-0003).
+std = []
+
+[dev-dependencies]
+proptest.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true
