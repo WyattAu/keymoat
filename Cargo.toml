@@ -37,7 +37,7 @@ secmem-kit = { path = "crates/secmem-kit", version = "0.1.0" }
 aof-kit = { path = "crates/aof-kit", version = "0.1.0" }
 clap = { version = "4", features = ["derive"] }
 thiserror = "2"
-criterion = "0.7"
+criterion = "0.8"
 proptest = "1"
 libc = "0.2"
 
