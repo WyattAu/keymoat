@@ -1,0 +1,14 @@
+# keymoat
+
+> Bounded Hybrid Logical Clock — drift-bounded receive with typed quarantine (L0 pattern, ADR-0012). Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+
+## Crates
+
+- [hlc-kit](https://docs.rs/hlc-kit): v0.1.0, Bounded Hybrid Logical Clock — drift-bounded receive with typed quarantine (L0 pattern, ADR-0012)
+
+## Docs
+
+- [keymoat site](https://keymoat.wyattau.com/)
+- [Source](https://github.com/WyattAu/keymoat)
+- [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
+- [Estate tools](https://tools.wyattau.com/)
