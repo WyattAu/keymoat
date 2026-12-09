@@ -5,6 +5,15 @@
 ## Crates
 
 - [hlc-kit](https://docs.rs/hlc-kit): v0.1.0, Bounded Hybrid Logical Clock — drift-bounded receive with typed quarantine (L0 pattern, ADR-0012)
+- [totp-kit](https://docs.rs/totp-kit): v0.1.0, HOTP (RFC 4226) and TOTP (RFC 6238) primitives — no_std-capable, dependency-free, zero workspace deps (L0 pattern)
+- [aead-kit](https://docs.rs/aead-kit): v0.1.0, Vendored symmetric primitives (RFC 8439 family: ChaCha20 → Poly1305 → AEAD; XChaCha20 per draft-irtf-cfrg-xchacha) — in-tree, dependency-free, forbid(unsafe_code), RFC-vector-verified (L0 pattern, ADR-0017)
+- [secmem-kit](https://docs.rs/secmem-kit): v0.1.0, Secret-memory primitives — redaction types, zero-on-drop storage, and the ADR-0011 guarded slab arena (L1 pattern)
+- [orset-kit](https://docs.rs/orset-kit): v0.1.0, Observed-Remove Set CRDT core — pure, no_std-capable, convergence-tested (L0 pattern)
+- [paper-kit](https://docs.rs/paper-kit): v0.1.0, Printable paper-backup chunking and recovery — framed chunk format with checksums (L2 pattern)
+- [otpauth-kit](https://docs.rs/otpauth-kit): v0.1.0, Zero-copy otpauth://totp URI parser — offsets over &[u8], total bounded FSM (L0 pattern, ADR-0014)
+- [aof-kit](https://docs.rs/aof-kit): v0.1.0, Headerless append-only frame log codec — fixed-size frames, MAC-chained recovery (ADR-0013)
+- [keymoat-cli](https://docs.rs/keymoat-cli): v0.1.0, Example CLI binary — clap + totp-kit, prints the current TOTP for a hex-encoded secret
+- [keymoat-daemon](https://docs.rs/keymoat-daemon): v0.1.0, Daemon layer — decrypt-on-use slot vault (ADR-0010 §5), Linux kernel keyring parking (ADR-0010 §4), the durable AOF state log (ADR-0013 §4-5), and the runtime lifecycle composing all three (park → state → vault, codes reproduced across restart)
 
 ## Docs
 
