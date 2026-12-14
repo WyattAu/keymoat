@@ -44,6 +44,7 @@ jobs:
       # SLSA build provenance for the published artifacts (loop 35): the
       # attestation is bound to this workflow's OIDC identity.
       id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
