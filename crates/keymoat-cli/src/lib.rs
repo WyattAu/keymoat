@@ -89,6 +89,10 @@ fn hex_val(b: u8, idx: usize) -> Result<u8, CliError> {
 pub fn run(secret_hex: &str, unix_time: u64, digit_count: u8) -> Result<String, CliError> {
     let secret = hex_decode(secret_hex)?;
     let digits = Digits::parse(digit_count)?;
+    // ADR-0011 §4: the latch exists only on Linux (the arena seam is
+    // `cfg(target_os = "linux")`); other platforms run the hot path
+    // un-latched on the `System` allocator.
+    #[cfg(target_os = "linux")]
     secmem_kit::arena::latch();
     let code = match totp_kit::otp::totp(&secret, unix_time, digits) {
         Ok(code) => code,
@@ -104,11 +108,16 @@ pub fn run(secret_hex: &str, unix_time: u64, digit_count: u8) -> Result<String, 
 }
 
 /// Release the allocator latch (ADR-0011 §4: only the tooling profile
-/// disarms; the daemon never does).
+/// disarms; the daemon never does). No-op off Linux: the latch never
+/// armed there.
+#[cfg(target_os = "linux")]
 fn disarm() {
     use core::sync::atomic::Ordering::SeqCst;
     secmem_kit::arena::LATCHED.store(false, SeqCst);
 }
+
+#[cfg(not(target_os = "linux"))]
+fn disarm() {}
 
 #[cfg(test)]
 mod tests {

@@ -17,6 +17,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// once the release profile statically links (ADR-0015 §2). `lib.rs` arms
 /// the latch around exactly the TOTP hot call, so every run of this binary
 /// re-proves the hot path is allocation-free.
+///
+/// Linux-only (ADR-0011: the arena seam is `cfg(target_os = "linux")`);
+/// other platforms keep the `System` allocator and run un-latched.
+#[cfg(target_os = "linux")]
 #[global_allocator]
 static GLOBAL_ALLOCATOR: secmem_kit::arena::LatchedAllocator = secmem_kit::arena::LatchedAllocator;
 
