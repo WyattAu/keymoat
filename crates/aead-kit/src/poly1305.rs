@@ -316,6 +316,10 @@ mod tests {
     fn parts_equal_mac_over_concatenation_for_adversarial_splits() {
         let key = [0x42u8; ONETIME_KEY_LEN];
         for len in [0, 1, 15, 16, 17, 31, 32, 33, 48, 100] {
+            // The mod-256 fold of `as u8` is the deterministic byte
+            // pattern itself (max i*31+7 = 3076); any "fix" would change
+            // the test data, not just the lint surface.
+            #[allow(clippy::cast_possible_truncation)]
             let msg: Vec<u8> = (0..len).map(|i: usize| (i * 31 + 7) as u8).collect();
             let want = poly1305_mac(&msg, &key);
             for split in 0..=len {

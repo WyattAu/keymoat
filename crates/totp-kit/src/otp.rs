@@ -351,6 +351,10 @@ pub fn base32_encode(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    // Test vectors hard-stop with `expect` (typed panic message); the
+    // workspace `clippy::expect_used` denial targets production paths.
+    #![allow(clippy::expect_used)]
+
     use super::*;
 
     // RFC 4226 §5.4: the reference secret is the ASCII string
@@ -397,45 +401,45 @@ mod tests {
     const RFC6238_VECTORS: [Rfc6238Row; 6] = [
         Rfc6238Row {
             unix_time: 59,
-            sha1: 94287_082,
-            sha256: 46119_246,
-            sha512: 90693_936,
+            sha1: 94_287_082,
+            sha256: 46_119_246,
+            sha512: 90_693_936,
         },
         Rfc6238Row {
             unix_time: 1_111_111_109,
-            sha1: 07081_804,
-            sha256: 68084_774,
-            sha512: 25091_201,
+            sha1: 7_081_804,
+            sha256: 68_084_774,
+            sha512: 25_091_201,
         },
         Rfc6238Row {
             unix_time: 1_111_111_111,
-            sha1: 14050_471,
-            sha256: 67062_674,
-            sha512: 99943_326,
+            sha1: 14_050_471,
+            sha256: 67_062_674,
+            sha512: 99_943_326,
         },
         Rfc6238Row {
             unix_time: 1_234_567_890,
-            sha1: 89005_924,
-            sha256: 91819_424,
-            sha512: 93441_116,
+            sha1: 89_005_924,
+            sha256: 91_819_424,
+            sha512: 93_441_116,
         },
         Rfc6238Row {
             unix_time: 2_000_000_000,
-            sha1: 69279_037,
-            sha256: 90698_825,
-            sha512: 38618_901,
+            sha1: 69_279_037,
+            sha256: 90_698_825,
+            sha512: 38_618_901,
         },
         Rfc6238Row {
             unix_time: 20_000_000_000,
-            sha1: 65353_130,
-            sha256: 77737_706,
-            sha512: 47863_826,
+            sha1: 65_353_130,
+            sha256: 77_737_706,
+            sha512: 47_863_826,
         },
     ];
 
     #[test]
     fn rfc6238_appendix_b_vectors() {
-        for row in RFC6238_VECTORS.iter() {
+        for row in &RFC6238_VECTORS {
             let sha1 = totp_with(SHA1_SECRET, row.unix_time, Digits::EIGHT, Algorithm::Sha1)
                 .expect("RFC 6238 §B");
             assert_eq!(

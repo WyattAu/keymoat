@@ -744,6 +744,10 @@ pub mod hmac {
 
 #[cfg(test)]
 mod tests {
+    // Test vectors hard-stop with `expect` (typed panic message); the
+    // workspace `clippy::expect_used` denial targets production paths.
+    #![allow(clippy::expect_used)]
+
     use super::hmac::{Algorithm, Digest, Key, KeyError};
 
     // FIPS 180-4 / RFC 6234 spot vectors: SHA-1("abc") and SHA-256("abc").
