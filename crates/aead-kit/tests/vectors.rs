@@ -8,6 +8,14 @@
 //! <https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt> —
 //! §2.2.1, Appendix A.1, Appendix A.2 (counters 0 and 1), Appendix A.3.
 
+// Scoped-allow justification (ADR-0009 §2 posture, recorded in ADR-0017 §3):
+// this file transcribes fixed-length RFC vector tables — keys/tags/nonces
+// have known sizes, tamper tests flip bytes at literal positions, and
+// helpers hard-stop with `expect` on a malformed literal. The workspace
+// global deny is unchanged (src modules carry the same scoped allowances).
+#![allow(clippy::expect_used)]
+#![allow(clippy::indexing_slicing)]
+
 use aead_kit::aead::{aead_decrypt_in_place, aead_encrypt_in_place, AeadError};
 use aead_kit::chacha::{
     chacha20_block, encrypt_in_place, quarter_round, quarter_round_values, ChaChaError, BLOCK_LEN,
@@ -24,6 +32,9 @@ use proptest::prelude::*;
 // Test-only hex helpers (no indexing, no panic-lint surfaces).
 // ---------------------------------------------------------------------------
 
+// `assert!(false)` is the deliberate hard stop for a transcription bug
+// in the literals below (loud failure, exact message).
+#[allow(clippy::assertions_on_constants)]
 fn nibble(b: u8) -> u8 {
     match b {
         b'0'..=b'9' => b - b'0',
@@ -57,7 +68,7 @@ fn key_seq() -> [u8; KEY_LEN] {
     // The RFC's sequential key 00:01:..:1f (§2.3.2, §2.4.2).
     let mut key = [0u8; KEY_LEN];
     for (i, k) in key.iter_mut().enumerate() {
-        *k = i as u8;
+        *k = u8::try_from(i).expect("KEY_LEN fits u8");
     }
     key
 }
@@ -491,7 +502,7 @@ fn rfc8439_poly1305_key_gen_vector() {
     // §2.6.2's key is the §2.3.2 sequence shifted up by 0x80 (wrapping
     // arithmetic, no narrowing cast).
     let mut key = key_seq();
-    for k in key.iter_mut() {
+    for k in &mut key {
         *k = k.wrapping_add(0x80);
     }
     let nonce = [
@@ -713,7 +724,7 @@ fn drafts_text() -> String {
 fn aead_282_key() -> [u8; KEY_LEN] {
     let mut key = [0u8; KEY_LEN];
     for (i, k) in key.iter_mut().enumerate() {
-        *k = 0x80 + i as u8;
+        *k = 0x80 + u8::try_from(i).expect("KEY_LEN fits u8");
     }
     key
 }
@@ -909,9 +920,9 @@ fn aead_empty_message_roundtrip() {
     let nonce = aead_282_nonce();
     let mut data = Vec::new();
     let tag = aead_encrypt_in_place(&key, &nonce, &[], &mut data).expect("empty AEAD encrypts");
-    assert!(data.is_empty());
+    assert_eq!(data, Vec::<u8>::new());
     aead_decrypt_in_place(&key, &nonce, &[], &mut data, &tag).expect("empty AEAD decrypts");
-    assert!(data.is_empty());
+    assert_eq!(data, Vec::<u8>::new());
     // ...but not under a different AAD.
     refused_untouched(&key, &nonce, &[0x00], &mut data.clone(), &tag);
 }
@@ -949,7 +960,7 @@ fn dhole_text() -> &'static str {
 fn x_a1_nonce() -> [u8; XNONCE_LEN] {
     let mut nonce = [0u8; XNONCE_LEN];
     for (i, n) in nonce.iter_mut().enumerate() {
-        *n = 0x40 + i as u8;
+        *n = 0x40 + u8::try_from(i).expect("XNONCE_LEN fits u8");
     }
     nonce[XNONCE_LEN - 1] = 0x57;
     nonce

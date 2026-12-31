@@ -447,6 +447,10 @@ fn mac_eq(a: &Mac, b: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    // Test helpers hard-stop with `expect` (typed panic message); the
+    // workspace `clippy::expect_used` denial targets production paths.
+    #![allow(clippy::expect_used)]
+
     use super::*;
 
     const FRAME: usize = 32;
@@ -710,7 +714,7 @@ mod proptests {
             for (i, slot) in salt.iter_mut().enumerate() {
                 *slot = u8::try_from(i * 13 + 5).unwrap_or(0);
             }
-            let slices: Vec<&[u8]> = payloads.iter().map(|v| v.as_slice()).collect();
+            let slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
             let mut log = Vec::new();
             let mut prev = None;
             for payload in &slices {
